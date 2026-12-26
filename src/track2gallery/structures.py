@@ -134,3 +134,45 @@ class TrackingResult:
 
     tracklets: list[Tracklet]
     rejected: dict[int, str]
+
+
+@dataclass
+class Identity:
+    """Tracklets assigned to one local person identity in a single video."""
+
+    identity_id: int
+    tracklets: list[Tracklet]
+
+    def __post_init__(self) -> None:
+        if isinstance(self.identity_id, bool) or not isinstance(self.identity_id, int):
+            raise ValueError("identity_id must be a positive integer")
+        if self.identity_id < 1:
+            raise ValueError("identity_id must be a positive integer")
+        if not self.tracklets:
+            raise ValueError("identity tracklets must be non-empty")
+
+    @property
+    def label(self) -> str:
+        """Zero-padded identity folder name with at least four digits."""
+
+        return f"{self.identity_id:04d}"
+
+
+@dataclass(frozen=True)
+class AssociationDecision:
+    """One greedy linking decision for a newly processed tracklet."""
+
+    tracklet_id: int
+    identity_id: str
+    best_tail_tracklet_id: int | None
+    best_score: float | None
+    threshold: float
+    reason: str
+
+
+@dataclass
+class AssociationResult:
+    """Identities in creation order and decisions in processing order."""
+
+    identities: list[Identity]
+    decisions: list[AssociationDecision]

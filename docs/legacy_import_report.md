@@ -96,6 +96,14 @@ gallery. Login therefore compares a new tracklet head with earlier tracklet
 tails. After a successful match, `_2_3_login.py` lines 146-150 remove the used
 tail from the candidate stock.
 
+Task 02 uses that confirmed direction: higher scores are more similar, the
+legacy reference threshold remains `0.58`, and a match requires a score
+strictly above the threshold. The new greedy rule scores only the current tail
+of each identity, rejects any shared frame, and breaks score ties with the
+smaller identity ID. Those tie and ordering rules are specified for
+Track2Gallery; they are not claimed as byte-identical to the legacy login
+loop.
+
 The loader in `generate_result_test.py` lines 201-203 reads
 `./model/<name>/net_last.pth` and calls unrestricted `torch.load`. The files on
 disk live under `reid/model/`. That path mismatch is a legacy runtime issue;
