@@ -52,13 +52,11 @@ def test_tracklet_requires_increasing_frames() -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"min_area": -1},
         {"max_distance": 0},
-        {"min_aspect_ratio": 4.0, "max_aspect_ratio": 1.0},
+        {"max_distance": float("nan")},
+        {"max_frame_gap": True},
         {"max_frame_gap": 0},
         {"min_tracklet_length": 0},
-        {"overlap_threshold": 0.9, "duplicate_threshold": 0.85},
-        {"duplicate_threshold": 1.1},
     ],
 )
 def test_invalid_tracking_config(kwargs: dict[str, float]) -> None:

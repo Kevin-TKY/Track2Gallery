@@ -3,7 +3,7 @@
 Turn one video into a folder of cropped images for each estimated person. A person ID is
 local to a single run. The project does not assign names or link people across videos.
 
-**Status.** The default pipeline filters Re-ID candidates with dual NMS and
+The pipeline filters Re-ID candidates with dual NMS and
 occlusion matching. Experiment runs can snapshot the resolved config and reuse
 decoded YOLO predictions plus Re-ID embeddings. YOLOv5 and Re-ID can run on CPU,
 MPS or CUDA independently. Local inference loads converted YOLOv5 safetensors
@@ -36,32 +36,39 @@ run. Do not commit `weights/`, visitor videos or `configs/models.local.json`.
 ```bash
 uv run --locked track2gallery --help
 uv run --locked python -m track2gallery --version
-uv run --locked --group models track2gallery --source sample.mp4 --output output --config configs/models.local.json
+uv run --locked --group models track2gallery run --source sample.mp4 --output-root output --config configs/models.local.json
 ```
 
-Device selection uses the existing JSON/YAML config. A legacy top-level
-`"device": "cpu"` keeps both models on CPU. `runtime.device` is the shared
-default; `detector.device` or `detection.device` and `reid.device` override it.
+Use an up-to-date local config. If upgrading from a previous version,
+keep your model paths and checksums, remove the single-branch
+`detector.confidence_threshold`, `detector.nms_iou_threshold` and
+`reid.legacy_threshold` fields, and set `association.threshold` to `0.5`.
+Use `detection.primary` and `detection.auxiliary` for the two NMS branches.
+Use `detector.device` for the detector. Only `max_distance`, `max_frame_gap` and `min_tracklet_length` belong under
+`tracking`. Old snapshots containing removed fields must be migrated in a
+separate copy before use.
+
+`runtime.device` sets the shared default. `detector.device` and `reid.device` override it.
 CLI flags `--device`, `--detector-device` and `--reid-device` take priority.
 `auto` tries CUDA, then MPS, then CPU. An explicit unavailable device fails
 instead of falling back.
 
 ```bash
 # Keep the local CPU config unchanged
-uv run --locked --group models track2gallery --source data/sample.mp4 --output outputs/cpu \
+uv run --locked --group models track2gallery run --source data/sample.mp4 --output-root outputs/cpu \
   --config configs/models.local.json --detector-device cpu --reid-device cpu
 
 # Full MPS
-uv run --locked --group models track2gallery --source data/sample.mp4 --output outputs/mps \
+uv run --locked --group models track2gallery run --source data/sample.mp4 --output-root outputs/mps \
   --config configs/models.local.json --detector-device mps --reid-device mps --reid-batch-size 32
 
 # Mixed: MPS detector, CPU Re-ID
-uv run --locked --group models track2gallery --source data/sample.mp4 --output outputs/mixed \
+uv run --locked --group models track2gallery run --source data/sample.mp4 --output-root outputs/mixed \
   --config configs/models.local.json --detector-device mps --reid-device cpu
 ```
 
-Confirm the actual forward device in `summary.json` or experiment
-`metrics.json`: `detector_forward_device` and `reid_forward_device`. A cache hit
+Check `detector_forward_device` and `reid_forward_device` in the run's
+`metrics.json` to confirm where inference ran. A cache hit
 leaves those fields empty because no forward ran. Repeat the four-combination
 benchmark with cache disabled:
 
@@ -71,8 +78,9 @@ uv run --locked --group models python scripts/benchmark_devices.py \
   --output-root outputs/task06-bench --rounds 3 --warmup 3 --reid-batch-size 32
 ```
 
-The output directory must be missing or empty. Each kept crop is written as
-`output/0001/frame_00000012.jpg`. Metadata lives under `output/metadata/`:
+The `run` command prints a fresh run directory under `--output-root` (default
+`outputs/`). Each kept crop is written as `gallery/0001/frame_00000012.jpg`
+within that directory. Metadata lives under `gallery/metadata/`.
 
 - `detections.csv` — every Primary candidate, rejection reason, identity and relative image path
 - `tracklets.json` — short-term track membership
@@ -83,9 +91,9 @@ A valid video with no accepted people still writes empty metadata and exits 0.
 
 ## Experiments and cache
 
-The original single-video command remains available. Experiment commands write a
-new `outputs/<run_id>/` directory and never overwrite an earlier run. Snapshots
-are stored as `config.json` because this project loads JSON and YAML.
+Each run stores its effective settings in `config.json`. Replay checks the
+video and both model hashes when recorded. Use the same model assets and
+source video for a replay.
 
 ```bash
 uv run --locked --group models track2gallery cache --source data/sample.mp4 --config configs/models.local.json
@@ -108,7 +116,7 @@ embeddings. `--cache-dir` defaults to `cache/`.
 | `readonly` | Fail on a missing or invalid entry without running inference. |
 | `off` | Bypass both inference caches for a reference run. |
 
-`exp01_baseline` inherits the shared settings. `exp02_no_merge` disables
+All three presets set `association.threshold` to `0.5`. `exp01_baseline` keeps the other shared settings. `exp02_no_merge` disables
 duplicate merging. `exp03_overlap_035` sets the auxiliary overlap threshold to
 0.35. Each experiment starts from a fresh copy of the shared config.
 
@@ -120,23 +128,23 @@ do not measure identity accuracy.
 
 ## Behavior
 
-The default detector path runs YOLOv5 once per frame, then applies two independent
-NMS branches. Primary boxes with score strictly above 0.75 can enter tracking and
+The detector runs YOLOv5 once per uncached frame, then applies two independent NMS branches. Primary boxes with score strictly above 0.75 can enter tracking and
 Re-ID after height, border and occlusion checks. Auxiliary boxes with score
 strictly above 0.25 are used only to merge duplicates and build an occlusion list.
 A Primary box is rejected as `too_small`, `border` or `overlap`. Surviving Primary
-boxes keep their original coordinates and go to centroid tracking. Re-ID and
-greedy association are unchanged.
+boxes keep their original coordinates and go to centroid tracking.
 
-Set `detection.mode` to `legacy` to keep the Task 01 quality, duplicate and
-overlap filters. Missing `detection` fields receive the dual-NMS defaults. The
-older single-threshold `detector.confidence_threshold` and
-`detector.nms_iou_threshold` apply only in legacy mode.
+Association compares L2-normalized appearance vectors from the previous
+identity's last crop and the new tracklet's first crop. It requires a strictly
+earlier end frame and cosine similarity **greater than** `association.threshold`
+(default `0.5`). A score equal to the threshold starts a new identity.
 
-Association reconnects a tracklet to an earlier identity when the time
-intervals do not overlap and the appearance score is strictly above the configured
-threshold. Scores are cosine similarities of L2-normalized Re-ID vectors; higher is
-more similar.
+For videos with surviving tracklets, the pipeline decodes the source twice.
+The first pass records detections and timestamps. The second writes temporary
+JPEGs inside the gallery and feeds original pixels to Re-ID in bounded batches.
+It does not rerun detection. Once identities are known the JPEGs move into
+their final folders without re-encoding. Keep the input unchanged while running.
+Metadata and embeddings still scale with the number of detections and endpoints.
 
 Identity IDs are local to one video. Frame indices are zero-based source frames.
 Timestamps are milliseconds from the first decoded frame.
@@ -160,9 +168,6 @@ TRACK2GALLERY_REAL_MODELS=1 uv run --locked --group models pytest -q tests/integ
 - Production detection loads `weights/detector/yolov5x.safetensors`. The original
   pickled `yolov5x.pt` is kept locally and is refused by the runtime loader.
 - The Swin Re-ID checkpoint loads as a tensor state dict and can run on CPU.
-- A local smoke test on an authorized video completed, but no legacy reference
-  gallery was available for decision-level parity.
-- Venue-specific legacy masks, 5 FPS assumptions and the 499-image cap are not used.
 - Raising the Auxiliary NMS IoU threshold can leave duplicate boxes in the
   occlusion branch. Two real people with heavy overlap can also be merged into
   one Auxiliary representative.
@@ -192,16 +197,7 @@ conversion, recovered training parameters and preprocessing. Local use of the
 weights is authorized. Public redistribution remains pending verification
 before public release.
 
-## Development plan
+## Contributing
 
-| Task | Deliverable |
-| --- | --- |
-| [01](docs/spec/task01.md) | Inspect the legacy pipeline, import local assets, filter detections and build tracklets. |
-| [02](docs/spec/task02.md) | Group fragmented tracklets into identities using time constraints and appearance scores. |
-| [03](docs/spec/task03.md) | Connect video decoding, YOLOv5, Re-ID inference and gallery export in one CLI. |
-| [04](docs/spec/task04.md) | Filter Re-ID candidates with dual NMS and occlusion matching. |
-| [05](docs/spec/task05.md) | Snapshot experiment configs and reuse detector and Re-ID inference. |
-| [06](docs/spec/task06.md) | Run YOLOv5 and Re-ID on independent CPU, MPS or CUDA devices. |
-
-See the [roadmap](docs/roadmap.md) for acceptance criteria and [AGENTS.md](AGENTS.md)
-for contribution instructions. Start with [the local handoff](START_HERE.md).
+See the [roadmap](docs/roadmap.md) for validation results and
+[AGENTS.md](AGENTS.md) for contribution instructions.

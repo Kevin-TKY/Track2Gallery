@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from track2gallery.decoded import scale_boxes_unclipped
 from track2gallery.detection_config import DetectionConfig, load_detection_config
 from track2gallery.filtering.dual_nms import (
     RawPrediction,
@@ -15,7 +16,7 @@ from track2gallery.filtering.dual_nms import (
     filter_frame,
     nms_predictions,
 )
-from track2gallery.models.yolov5 import letterbox, scale_boxes_unclipped
+from track2gallery.models.yolov5 import letterbox
 from track2gallery.settings import ConfigError, load_pipeline_config
 
 CASE_BOXES = [
@@ -54,7 +55,7 @@ def test_removing_occluder_keeps_both_primary_boxes() -> None:
     assert result.occlusion_group_count == 0
 
 
-def test_height_boundary_and_legacy_shape_rules_are_unused() -> None:
+def test_height_boundary_is_independent_of_aspect_ratio() -> None:
     boxes = [
         RawPrediction(1, 100, 255, 200, 344, 0.90),
         RawPrediction(2, 300, 255, 400, 345, 0.90),
@@ -152,7 +153,7 @@ def test_chain_merge_requires_every_member_and_is_order_invariant() -> None:
 def test_iou_fallback_and_disabled_switches() -> None:
     # Raise Primary NMS and lower Auxiliary NMS so the queried Primary raw id
     # can miss the occlusion member set while a marked box remains nearby.
-    config, _notes = load_detection_config(
+    config = load_detection_config(
         {
             "primary": {"nms_iou_threshold": 0.95},
             "auxiliary": {
@@ -236,7 +237,7 @@ def test_nonsquare_letterbox_removes_padding() -> None:
 
 
 def test_threshold_override_and_invalid_config(tmp_path: Path) -> None:
-    config, _notes = load_detection_config(
+    config = load_detection_config(
         {"primary": {"confidence_threshold": 0.50, "min_height_ratio": 0.10}}
     )
     result = filter_frame(
@@ -278,18 +279,14 @@ def test_missing_detection_fields_use_dual_nms_defaults(tmp_path: Path) -> None:
         "detector": {
             "weights_path": "a.pt",
             "config_path": "a.yaml",
-            "confidence_threshold": 0.5,
-            "nms_iou_threshold": 0.95,
         },
         "reid": {"weights_path": "b.pth", "config_path": "b.yaml"},
     }
-    path = tmp_path / "legacy_keys.json"
+    path = tmp_path / "defaults.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
     config = load_pipeline_config(path, root=tmp_path)
-    assert config.detection.mode == "dual_nms"
     assert config.detection.primary.confidence_threshold == 0.75
-    assert config.notes
-    assert any("legacy" in note for note in config.notes)
+    assert config.association_threshold == 0.5
 
 
 def _all_groups(result):

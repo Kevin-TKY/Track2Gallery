@@ -57,9 +57,6 @@ class CountingDetector:
     def predict_raw(self, frame_bgr: np.ndarray, frame_index: int):
         return raw_predictions_from_decoded(self.infer_decoded(frame_bgr, frame_index), (0,))
 
-    def detect(self, frame_bgr, frame_index):
-        raise AssertionError("Task 05 tests use the dual-NMS path")
-
 
 class CountingEncoder:
     """Deterministic encoder keyed by crop geometry."""
@@ -277,7 +274,13 @@ def test_reid_incremental_cache(tmp_path: Path) -> None:
     cache_dir = tmp_path / "cache"
     config = load_pipeline_config(_shared_config(tmp_path), root=tmp_path)
     frame = np.zeros((40, 40, 3), dtype=np.uint8)
-    frames = {0: frame, 1: frame, 2: frame}
+
+    def requests(result):
+        return [
+            (frame, endpoint)
+            for tracklet in result.tracklets
+            for endpoint in (tracklet.detections[0], tracklet.detections[-1])
+        ]
 
     def detection(detection_id: int, frame_index: int, x1: float) -> Detection:
         from track2gallery.structures import BoundingBox
@@ -294,20 +297,20 @@ def test_reid_incremental_cache(tmp_path: Path) -> None:
     from track2gallery.pipeline import InferenceStats
 
     stats = InferenceStats()
-    _encode_endpoints(tracking, frames, encoder, config, "auto", cache_dir, stats)
+    _encode_endpoints(requests(tracking), encoder, config, "auto", cache_dir, stats)
     assert stats.reid_computed == 2
     assert encoder.encode_calls == 2
 
     tracking2 = TrackingResult(tracklets=[Tracklet(1, [b, c])], rejected={})
     stats2 = InferenceStats()
     encoder2 = CountingEncoder()
-    _encode_endpoints(tracking2, frames, encoder2, config, "auto", cache_dir, stats2)
+    _encode_endpoints(requests(tracking2), encoder2, config, "auto", cache_dir, stats2)
     assert stats2.reid_computed == 1
     assert encoder2.encode_calls == 1
 
     stats3 = InferenceStats()
     encoder3 = CountingEncoder()
-    _encode_endpoints(tracking2, frames, encoder3, config, "auto", cache_dir, stats3)
+    _encode_endpoints(requests(tracking2), encoder3, config, "auto", cache_dir, stats3)
     assert stats3.reid_computed == 0
     assert encoder3.encode_calls == 0
 
@@ -320,7 +323,7 @@ def test_reid_incremental_cache(tmp_path: Path) -> None:
     changed_config = load_pipeline_config(changed, root=tmp_path)
     stats4 = InferenceStats()
     encoder4 = CountingEncoder()
-    _encode_endpoints(tracking2, frames, encoder4, changed_config, "auto", cache_dir, stats4)
+    _encode_endpoints(requests(tracking2), encoder4, changed_config, "auto", cache_dir, stats4)
     assert stats4.reid_computed == 2
 
 

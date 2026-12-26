@@ -45,13 +45,13 @@ def test_module_override_beats_global(monkeypatch: pytest.MonkeyPatch) -> None:
     assert selection.reid_resolved == "cpu"
 
 
-def test_cli_priority_and_legacy_cpu(tmp_path: Path) -> None:
+def test_cli_priority_and_global_cpu(tmp_path: Path) -> None:
     payload = {
         "device": "cpu",
         "detector": {"weights_path": "a.pt", "config_path": "a.yaml"},
         "reid": {"weights_path": "b.pth", "config_path": "b.yaml"},
     }
-    path = tmp_path / "legacy.json"
+    path = tmp_path / "global.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
     config = load_pipeline_config(path, root=tmp_path)
     assert config.detector_device == "cpu"

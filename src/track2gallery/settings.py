@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -40,14 +41,11 @@ class PipelineConfig:
     detector: ModelAsset
     reid: ModelAsset
     imgsz: int
-    confidence_threshold: float
-    nms_iou_threshold: float
     classes: tuple[int, ...]
     tracking: TrackingConfig
     association_threshold: float
     score_method: str
     detection: DetectionConfig
-    notes: tuple[str, ...]
     seed: int = 0
     precision: str = "float32"
     payload: dict[str, Any] | None = None
@@ -80,18 +78,31 @@ def pipeline_config_from_payload(payload: dict[str, Any], root: Path) -> Pipelin
     detector = _asset(payload.get("detector"), root, "detector")
     reid = _asset(payload.get("reid"), root, "reid")
     detector_cfg = payload.get("detector") or {}
-    association = payload.get("association") or {}
+    association = payload.get("association", {})
     tracking_cfg = payload.get("tracking") or {}
     try:
         tracking = TrackingConfig(**tracking_cfg) if tracking_cfg else TrackingConfig()
     except (TypeError, ValueError) as exc:
         raise ConfigError(f"invalid tracking settings: {exc}") from exc
-    threshold = association.get("threshold", 0.58)
-    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+    if not isinstance(association, dict):
+        raise ConfigError("association must be an object")
+    threshold = association.get("threshold", 0.5)
+    if (
+        isinstance(threshold, bool)
+        or not isinstance(threshold, (int, float))
+        or not math.isfinite(threshold)
+    ):
         raise ConfigError("association.threshold must be a finite number")
     score_method = association.get("score_method", "cosine_from_l2_normalized_dot")
     if not isinstance(score_method, str) or not score_method:
         raise ConfigError("association.score_method must be a non-empty string")
+    for field in ("confidence_threshold", "nms_iou_threshold"):
+        if field in detector_cfg:
+            raise ConfigError(
+                f"remove detector.{field}, use detection.primary and detection.auxiliary"
+            )
+    if "legacy_threshold" in payload["reid"]:
+        raise ConfigError("remove reid.legacy_threshold and set association.threshold to 0.5")
     classes = detector_cfg.get("classes", [0])
     if not isinstance(classes, list) or not all(isinstance(item, int) for item in classes):
         raise ConfigError("detector.classes must be a list of integers")
@@ -107,10 +118,7 @@ def pipeline_config_from_payload(payload: dict[str, Any], root: Path) -> Pipelin
     global_device = runtime.get("device", payload.get("device"))
     if global_device is not None and not isinstance(global_device, str):
         raise ConfigError("device must be a string")
-    detection_cfg = payload.get("detection") or {}
     detector_device = detector_cfg.get("device")
-    if detector_device is None and isinstance(detection_cfg, dict):
-        detector_device = detection_cfg.get("device")
     reid_cfg = payload.get("reid") or {}
     reid_device = reid_cfg.get("device") if isinstance(reid_cfg, dict) else None
     reid_batch_size = 32
@@ -129,25 +137,9 @@ def pipeline_config_from_payload(payload: dict[str, Any], root: Path) -> Pipelin
     except (DeviceError, TypeError, ValueError) as exc:
         raise ConfigError(str(exc)) from exc
     try:
-        detection, notes = load_detection_config(payload.get("detection"))
+        detection = load_detection_config(payload.get("detection"))
     except DetectionConfigError as exc:
         raise ConfigError(str(exc)) from exc
-    if (
-        detection.mode == "dual_nms"
-        and ("confidence_threshold" in detector_cfg or "nms_iou_threshold" in detector_cfg)
-        and "detection" not in payload
-    ):
-        notes.append(
-            "legacy detector.confidence_threshold and detector.nms_iou_threshold "
-            "are ignored by the dual-NMS flow"
-        )
-    elif detection.mode == "dual_nms" and (
-        "confidence_threshold" in detector_cfg or "nms_iou_threshold" in detector_cfg
-    ):
-        notes.append(
-            "legacy detector.confidence_threshold and detector.nms_iou_threshold "
-            "apply only when detection.mode is 'legacy'"
-        )
     return PipelineConfig(
         root=root,
         device=devices.global_requested,
@@ -155,14 +147,11 @@ def pipeline_config_from_payload(payload: dict[str, Any], root: Path) -> Pipelin
         detector=detector,
         reid=reid,
         imgsz=int(detector_cfg.get("imgsz", 640)),
-        confidence_threshold=float(detector_cfg.get("confidence_threshold", 0.5)),
-        nms_iou_threshold=float(detector_cfg.get("nms_iou_threshold", 0.95)),
         classes=tuple(classes),
         tracking=tracking,
         association_threshold=float(threshold),
         score_method=score_method,
         detection=detection,
-        notes=tuple(notes),
         seed=seed,
         precision=devices.precision,
         payload=payload,
@@ -187,9 +176,8 @@ def apply_cli_devices(
     runtime = dict(payload.get("runtime") or {})
     detector = dict(payload.get("detector") or {})
     reid = dict(payload.get("reid") or {})
-    detection = dict(payload.get("detection") or {})
     global_config = runtime.get("device", payload.get("device"))
-    detector_config = detector.get("device", detection.get("device"))
+    detector_config = detector.get("device")
     try:
         devices = resolve_selection(
             global_config=None if global_config is None else str(global_config),
@@ -205,24 +193,9 @@ def apply_cli_devices(
         )
     except DeviceError as exc:
         raise ConfigError(str(exc)) from exc
-    return PipelineConfig(
-        root=config.root,
+    return replace(
+        config,
         device=devices.global_requested,
-        camera_id=config.camera_id,
-        detector=config.detector,
-        reid=config.reid,
-        imgsz=config.imgsz,
-        confidence_threshold=config.confidence_threshold,
-        nms_iou_threshold=config.nms_iou_threshold,
-        classes=config.classes,
-        tracking=config.tracking,
-        association_threshold=config.association_threshold,
-        score_method=config.score_method,
-        detection=config.detection,
-        notes=config.notes,
-        seed=config.seed,
-        precision=devices.precision,
-        payload=payload,
         devices=devices,
         detector_device=devices.detector_resolved,
         reid_device=devices.reid_resolved,
@@ -257,8 +230,6 @@ def expand_config_payload(config: PipelineConfig) -> dict[str, Any]:
                     "bytes",
                     "sha256",
                     "imgsz",
-                    "confidence_threshold",
-                    "nms_iou_threshold",
                     "classes",
                 }
             },
@@ -271,8 +242,6 @@ def expand_config_payload(config: PipelineConfig) -> dict[str, Any]:
             "bytes": config.detector.bytes,
             "sha256": config.detector.sha256,
             "imgsz": config.imgsz,
-            "confidence_threshold": config.confidence_threshold,
-            "nms_iou_threshold": config.nms_iou_threshold,
             "classes": list(config.classes),
             "device": (
                 config.devices.detector_requested
@@ -300,11 +269,6 @@ def expand_config_payload(config: PipelineConfig) -> dict[str, Any]:
             "batch_size": config.reid_batch_size,
         },
         "tracking": {
-            "min_area": tracking.min_area,
-            "min_aspect_ratio": tracking.min_aspect_ratio,
-            "max_aspect_ratio": tracking.max_aspect_ratio,
-            "duplicate_threshold": tracking.duplicate_threshold,
-            "overlap_threshold": tracking.overlap_threshold,
             "max_distance": tracking.max_distance,
             "max_frame_gap": tracking.max_frame_gap,
             "min_tracklet_length": tracking.min_tracklet_length,
@@ -314,7 +278,7 @@ def expand_config_payload(config: PipelineConfig) -> dict[str, Any]:
             "score_method": config.score_method,
         },
         "detection": {
-            "mode": detection.mode,
+            "mode": "dual_nms",
             "primary": {
                 "confidence_threshold": detection.primary.confidence_threshold,
                 "nms_iou_threshold": detection.primary.nms_iou_threshold,

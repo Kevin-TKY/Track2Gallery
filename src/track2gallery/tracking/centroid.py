@@ -7,8 +7,6 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from track2gallery.config import TrackingConfig
-from track2gallery.filtering.overlap import overlapping_ids, select_duplicates
-from track2gallery.filtering.quality import fails_quality
 from track2gallery.structures import Detection, TrackingResult, Tracklet
 
 
@@ -31,52 +29,6 @@ def _validate_detections(detections: Sequence[Detection]) -> list[Detection]:
     return copied
 
 
-def build_tracklets(
-    detections: Sequence[Detection],
-    config: TrackingConfig | None = None,
-) -> TrackingResult:
-    """Filter detections and connect nearby boxes into short tracklets.
-
-    Tracklet IDs start at 1 and increase in creation order. Rejected boxes are
-    reported once with ``quality``, ``duplicate``, ``overlap`` or ``too_short``.
-    """
-
-    settings = TrackingConfig() if config is None else config
-    if not isinstance(settings, TrackingConfig):
-        raise ValueError("config must be a TrackingConfig")
-    items = _validate_detections(detections)
-    if not items:
-        return TrackingResult(tracklets=[], rejected={})
-
-    rejected: dict[int, str] = {}
-    by_frame: dict[int, list[Detection]] = defaultdict(list)
-    for detection in items:
-        by_frame[detection.frame_index].append(detection)
-
-    surviving: dict[int, list[Detection]] = {}
-    for frame_index in sorted(by_frame):
-        remaining: list[Detection] = []
-        for detection in by_frame[frame_index]:
-            if fails_quality(detection, settings):
-                rejected[detection.detection_id] = "quality"
-            else:
-                remaining.append(detection)
-        kept, duplicates = select_duplicates(remaining, settings.duplicate_threshold)
-        for detection in duplicates:
-            rejected[detection.detection_id] = "duplicate"
-        occluded = overlapping_ids(kept, settings.overlap_threshold)
-        survivors: list[Detection] = []
-        for detection in kept:
-            if detection.detection_id in occluded:
-                rejected[detection.detection_id] = "overlap"
-            else:
-                survivors.append(detection)
-        if survivors:
-            surviving[frame_index] = survivors
-
-    return track_detections_from_frames(surviving, settings, rejected)
-
-
 def track_detections(
     detections: Sequence[Detection],
     config: TrackingConfig | None = None,
@@ -95,20 +47,11 @@ def track_detections(
     by_frame: dict[int, list[Detection]] = defaultdict(list)
     for detection in items:
         by_frame[detection.frame_index].append(detection)
-    return track_detections_from_frames(by_frame, settings, {})
-
-
-def track_detections_from_frames(
-    surviving: dict[int, list[Detection]],
-    settings: TrackingConfig,
-    rejected: dict[int, str],
-) -> TrackingResult:
-    """Shared centroid tracker used by both legacy and dual-NMS flows."""
-
+    rejected: dict[int, str] = {}
     tracklets: list[Tracklet] = []
     next_id = 1
-    for frame_index in sorted(surviving):
-        unused = {detection.detection_id: detection for detection in surviving[frame_index]}
+    for frame_index in sorted(by_frame):
+        unused = {detection.detection_id: detection for detection in by_frame[frame_index]}
         for tracklet in tracklets:
             last = tracklet.detections[-1]
             gap = frame_index - last.frame_index

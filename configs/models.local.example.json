@@ -24,8 +24,6 @@
     "classes": [0],
     "device": "cpu",
     "imgsz": 640,
-    "confidence_threshold": 0.5,
-    "nms_iou_threshold": 0.95,
     "color_order": "RGB after BGR decode",
     "preprocessing": "letterbox to 640 with stride padding, scale to 0-1",
     "file_verification": "sha256_matched_official_v7_and_converted_safetensors",
@@ -62,7 +60,6 @@
     "feature_dim": 512,
     "l2_normalize": true,
     "score": "dot product of L2-normalized features; higher is more similar",
-    "legacy_threshold": 0.58,
     "file_verification": "sha256_matched_local_copy",
     "model_load": "cpu_weights_only_verified",
     "local_use": "authorized",
@@ -70,7 +67,7 @@
   },
   "association": {
     "score_method": "cosine_from_l2_normalized_dot",
-    "threshold": 0.58,
+    "threshold": 0.5,
     "compare": "previous identity tail versus new tracklet head"
   },
   "detection": {

@@ -16,7 +16,6 @@ from track2gallery.models.safe_load import (
     load_tensor_checkpoint,
     verify_file,
 )
-from track2gallery.structures import BoundingBox
 
 
 def _require_torch() -> Any:
@@ -60,61 +59,6 @@ def letterbox(
     return image, ratio, (pad_w, pad_h)
 
 
-def scale_boxes_unclipped(
-    boxes: np.ndarray,
-    ratio: float,
-    pad: tuple[float, float],
-) -> np.ndarray:
-    """Map letterboxed xyxy boxes back to the source image without clipping."""
-
-    scaled = boxes.copy()
-    scaled[:, [0, 2]] -= pad[0]
-    scaled[:, [1, 3]] -= pad[1]
-    scaled[:, :4] /= ratio
-    return scaled
-
-
-def scale_boxes(
-    boxes: np.ndarray,
-    ratio: float,
-    pad: tuple[float, float],
-    original_shape: tuple[int, int],
-) -> np.ndarray:
-    """Map letterboxed xyxy boxes back to the source image and clip them."""
-
-    scaled = scale_boxes_unclipped(boxes, ratio, pad)
-    height, width = original_shape
-    scaled[:, [0, 2]] = scaled[:, [0, 2]].clip(0, width)
-    scaled[:, [1, 3]] = scaled[:, [1, 3]].clip(0, height)
-    return scaled
-
-
-def nms(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float) -> list[int]:
-    """Greedy non-maximum suppression on xyxy boxes."""
-
-    if len(boxes) == 0:
-        return []
-    x1, y1, x2, y2 = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
-    areas = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
-    order = scores.argsort()[::-1]
-    keep: list[int] = []
-    while order.size > 0:
-        current = int(order[0])
-        keep.append(current)
-        if order.size == 1:
-            break
-        rest = order[1:]
-        xx1 = np.maximum(x1[current], x1[rest])
-        yy1 = np.maximum(y1[current], y1[rest])
-        xx2 = np.minimum(x2[current], x2[rest])
-        yy2 = np.minimum(y2[current], y2[rest])
-        inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
-        union = areas[current] + areas[rest] - inter
-        iou = np.divide(inter, union, out=np.zeros_like(inter), where=union > 0)
-        order = rest[iou <= iou_threshold]
-    return keep
-
-
 class YOLOv5Detector:
     """Person detector that loads a tensor state dict and never downloads weights."""
 
@@ -126,8 +70,6 @@ class YOLOv5Detector:
         expected_bytes: int | None,
         expected_sha256: str | None,
         imgsz: int = 640,
-        confidence_threshold: float = 0.5,
-        nms_iou_threshold: float = 0.95,
         classes: tuple[int, ...] = (0,),
         device: str = "cpu",
     ) -> None:
@@ -141,8 +83,6 @@ class YOLOv5Detector:
         self._torch = torch
         self.device = torch.device(device)
         self.imgsz = imgsz
-        self.confidence_threshold = confidence_threshold
-        self.nms_iou_threshold = nms_iou_threshold
         self.classes = classes
         self.model = build_yolov5(config_path, nn, torch)
         missing, unexpected = self.model.load_state_dict(state, strict=False)
@@ -200,51 +140,6 @@ class YOLOv5Detector:
         return raw_predictions_from_decoded(
             self.infer_decoded(frame_bgr, frame_index), self.classes
         )
-
-    def detect(
-        self, frame_bgr: np.ndarray, frame_index: int
-    ) -> list[tuple[BoundingBox, float]]:
-        del frame_index
-        prediction, ratio, pad = self._infer_decoded(frame_bgr)
-        if prediction.size == 0:
-            return []
-        obj = prediction[:, 4]
-        class_scores = prediction[:, 5:]
-        class_ids = class_scores.argmax(axis=1)
-        scores = obj * class_scores[np.arange(len(prediction)), class_ids]
-        selected = scores >= self.confidence_threshold
-        if self.classes:
-            selected &= np.isin(class_ids, np.array(self.classes))
-        prediction = prediction[selected]
-        scores = scores[selected]
-        class_ids = class_ids[selected]
-        if len(prediction) == 0:
-            return []
-        boxes = _xywh_to_xyxy(prediction[:, :4])
-        keep = nms(boxes, scores, self.nms_iou_threshold)
-        boxes = scale_boxes(boxes[keep], ratio, pad, frame_bgr.shape[:2])
-        scores = scores[keep]
-        results: list[tuple[BoundingBox, float]] = []
-        height, width = frame_bgr.shape[:2]
-        for box, score in zip(boxes, scores, strict=True):
-            x1, y1, x2, y2 = (float(v) for v in box)
-            x1 = min(max(x1, 0.0), float(width))
-            y1 = min(max(y1, 0.0), float(height))
-            x2 = min(max(x2, 0.0), float(width))
-            y2 = min(max(y2, 0.0), float(height))
-            if x2 <= x1 or y2 <= y1:
-                continue
-            results.append((BoundingBox(x1, y1, x2, y2), float(score)))
-        return results
-
-
-def _xywh_to_xyxy(boxes: np.ndarray) -> np.ndarray:
-    converted = np.empty_like(boxes)
-    converted[:, 0] = boxes[:, 0] - boxes[:, 2] / 2
-    converted[:, 1] = boxes[:, 1] - boxes[:, 3] / 2
-    converted[:, 2] = boxes[:, 0] + boxes[:, 2] / 2
-    converted[:, 3] = boxes[:, 1] + boxes[:, 3] / 2
-    return converted
 
 
 def _extract_state_dict(payload: object) -> dict[str, Any]:

@@ -14,15 +14,13 @@ from track2gallery.experiments import (
     run_benchmark,
     run_experiment,
 )
-from track2gallery.pipeline import GalleryBuilder, PipelineError
-from track2gallery.settings import ConfigError, apply_cli_devices, load_pipeline_config
+from track2gallery.pipeline import PipelineError
+from track2gallery.settings import ConfigError
 
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if args and args[0] in {"cache", "run", "benchmark"}:
-        return _subcommand(args)
-    return _legacy(args)
+    return _subcommand(args)
 
 
 def _add_device_arguments(parser: ArgumentParser) -> None:
@@ -30,48 +28,6 @@ def _add_device_arguments(parser: ArgumentParser) -> None:
     parser.add_argument("--detector-device", choices=["auto", "cpu", "mps", "cuda"])
     parser.add_argument("--reid-device", choices=["auto", "cpu", "mps", "cuda"])
     parser.add_argument("--reid-batch-size", type=int)
-
-
-def _legacy(argv: list[str]) -> int:
-    parser = ArgumentParser(
-        prog="track2gallery",
-        description="Build a per-person JPEG gallery from one video.",
-    )
-    parser.add_argument(
-        "--version", action="version", version=f"%(prog)s {version('track2gallery')}"
-    )
-    parser.add_argument("--source", type=Path, help="input video path")
-    parser.add_argument("--output", type=Path, help="empty output directory")
-    parser.add_argument(
-        "--config",
-        type=Path,
-        default=Path("configs/models.local.json"),
-        help="local model and pipeline configuration",
-    )
-    _add_device_arguments(parser)
-    parsed = parser.parse_args(argv)
-    if parsed.source is None and parsed.output is None:
-        parser.print_help()
-        return 0
-    if parsed.source is None or parsed.output is None:
-        print("both --source and --output are required", file=sys.stderr)
-        return 1
-    try:
-        config = load_pipeline_config(parsed.config, root=Path.cwd())
-        config = apply_cli_devices(
-            config,
-            global_cli=parsed.device,
-            detector_cli=parsed.detector_device,
-            reid_cli=parsed.reid_device,
-            reid_batch_size=parsed.reid_batch_size,
-        )
-        for note in config.notes:
-            print(note, file=sys.stderr)
-        GalleryBuilder(config).run(parsed.source, parsed.output)
-    except (ConfigError, PipelineError, OSError, ValueError) as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-    return 0
 
 
 def _cli_overrides(parsed: object) -> dict[str, object]:
@@ -96,7 +52,10 @@ def _cli_overrides(parsed: object) -> dict[str, object]:
 
 
 def _subcommand(argv: list[str]) -> int:
-    parser = ArgumentParser(prog="track2gallery")
+    parser = ArgumentParser(prog="track2gallery", allow_abbrev=False)
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {version('track2gallery')}"
+    )
     parser.add_argument("command", choices=["cache", "run", "benchmark"])
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
@@ -106,6 +65,9 @@ def _subcommand(argv: list[str]) -> int:
     parser.add_argument("--cache-dir", type=Path, default=Path("cache"))
     parser.add_argument("--output-root", type=Path, default=Path("outputs"))
     _add_device_arguments(parser)
+    if not argv:
+        parser.print_help()
+        return 0
     parsed = parser.parse_args(argv)
     overrides = _cli_overrides(parsed)
     try:

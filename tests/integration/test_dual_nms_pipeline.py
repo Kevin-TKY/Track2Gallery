@@ -37,9 +37,6 @@ class CountingRawDetector:
             for raw_id, confidence, x1, y1, x2, y2 in self.boxes
         ]
 
-    def detect(self, frame_bgr, frame_index):
-        raise AssertionError("dual-NMS flow must not call detect()")
-
 
 class RecordingEncoder:
     def __init__(self) -> None:

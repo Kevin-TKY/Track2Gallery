@@ -63,13 +63,29 @@ def crop_bounds(
     return crop_x1, crop_y1, crop_x2, crop_y2
 
 
+def stage_crop(
+    directory: Path, frame: np.ndarray, detection: Detection
+) -> tuple[int, int, int, int]:
+    """Write one final-quality JPEG before its identity has been assigned."""
+
+    height, width = frame.shape[:2]
+    box = detection.bbox
+    bounds = crop_bounds((box.x1, box.y1, box.x2, box.y2), width, height)
+    rgb = crop_detection(frame, box)[:, :, ::-1]
+    Image.fromarray(rgb).save(
+        directory / f"{detection.detection_id}.jpg", format="JPEG", quality=95
+    )
+    return bounds
+
+
 def write_gallery(
     output_dir: Path,
     *,
     source_id: str,
     camera_id: str,
     detections: list[Detection],
-    frames: dict[int, np.ndarray],
+    staged: Path,
+    bounds: dict[int, tuple[int, int, int, int]],
     timestamps: dict[int, tuple[float | None, str]],
     tracking: TrackingResult,
     association: AssociationResult,
@@ -99,65 +115,54 @@ def write_gallery(
                 occupied.add(key)
                 identity_of[detection.detection_id] = identity.label
 
-    rows: list[dict[str, object]] = []
-    trace_map = traces or {}
-    for detection in sorted(detections, key=lambda item: item.detection_id):
-        timestamp_ms, time_source = timestamps[detection.frame_index]
-        reason = tracking.rejected.get(detection.detection_id, "")
-        trace = trace_map.get(detection.detection_id, DetectionTrace())
-        image_path = ""
-        crop = ("", "", "", "")
-        tracklet_id = tracklet_of.get(detection.detection_id, "")
-        identity_id = identity_of.get(detection.detection_id, "")
-        if not reason:
-            frame = frames[detection.frame_index]
-            height, width = frame.shape[:2]
-            crop_x1, crop_y1, crop_x2, crop_y2 = crop_bounds(
-                (detection.bbox.x1, detection.bbox.y1, detection.bbox.x2, detection.bbox.y2),
-                width,
-                height,
-            )
-            crop = (crop_x1, crop_y1, crop_x2, crop_y2)
-            folder = output_dir / identity_id
-            folder.mkdir(parents=True, exist_ok=True)
-            relative = f"{identity_id}/frame_{detection.frame_index:08d}.jpg"
-            image_path = relative
-            rgb = crop_detection(frame, detection.bbox)[:, :, ::-1]
-            Image.fromarray(rgb).save(output_dir / relative, format="JPEG", quality=95)
-        rows.append(
-            {
-                "source_id": source_id,
-                "detection_id": detection.detection_id,
-                "frame_index": detection.frame_index,
-                "timestamp_ms": "" if timestamp_ms is None else f"{timestamp_ms:.3f}",
-                "time_source": time_source,
-                "camera_id": camera_id,
-                "x1": detection.bbox.x1,
-                "y1": detection.bbox.y1,
-                "x2": detection.bbox.x2,
-                "y2": detection.bbox.y2,
-                "crop_x1": crop[0],
-                "crop_y1": crop[1],
-                "crop_x2": crop[2],
-                "crop_y2": crop[3],
-                "confidence": detection.confidence,
-                "raw_prediction_id": (
-                    "" if trace.raw_prediction_id is None else trace.raw_prediction_id
-                ),
-                "tracklet_id": tracklet_id,
-                "identity_id": identity_id,
-                "image_path": image_path,
-                "rejection_reason": reason,
-                "overlap_match": trace.overlap_match,
-                "overlap_group": trace.overlap_group,
-                "overlap_iou": "" if trace.overlap_iou is None else trace.overlap_iou,
-            }
-        )
-
     with (metadata_dir / "detections.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
         writer.writeheader()
-        writer.writerows(rows)
+        trace_map = traces or {}
+        for detection in sorted(detections, key=lambda item: item.detection_id):
+            timestamp_ms, time_source = timestamps[detection.frame_index]
+            reason = tracking.rejected.get(detection.detection_id, "")
+            trace = trace_map.get(detection.detection_id, DetectionTrace())
+            image_path = ""
+            crop = ("", "", "", "")
+            tracklet_id = tracklet_of.get(detection.detection_id, "")
+            identity_id = identity_of.get(detection.detection_id, "")
+            if not reason:
+                crop = bounds[detection.detection_id]
+                folder = output_dir / identity_id
+                folder.mkdir(parents=True, exist_ok=True)
+                relative = f"{identity_id}/frame_{detection.frame_index:08d}.jpg"
+                image_path = relative
+                (staged / f"{detection.detection_id}.jpg").rename(output_dir / relative)
+            writer.writerow(
+                {
+                    "source_id": source_id,
+                    "detection_id": detection.detection_id,
+                    "frame_index": detection.frame_index,
+                    "timestamp_ms": "" if timestamp_ms is None else f"{timestamp_ms:.3f}",
+                    "time_source": time_source,
+                    "camera_id": camera_id,
+                    "x1": detection.bbox.x1,
+                    "y1": detection.bbox.y1,
+                    "x2": detection.bbox.x2,
+                    "y2": detection.bbox.y2,
+                    "crop_x1": crop[0],
+                    "crop_y1": crop[1],
+                    "crop_x2": crop[2],
+                    "crop_y2": crop[3],
+                    "confidence": detection.confidence,
+                    "raw_prediction_id": (
+                        "" if trace.raw_prediction_id is None else trace.raw_prediction_id
+                    ),
+                    "tracklet_id": tracklet_id,
+                    "identity_id": identity_id,
+                    "image_path": image_path,
+                    "rejection_reason": reason,
+                    "overlap_match": trace.overlap_match,
+                    "overlap_group": trace.overlap_group,
+                    "overlap_iou": "" if trace.overlap_iou is None else trace.overlap_iou,
+                }
+            )
 
     tracklets_payload = [
         {
