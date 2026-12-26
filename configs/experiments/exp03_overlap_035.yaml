@@ -1,0 +1,6 @@
+name: exp03_overlap_035
+overrides:
+  detection:
+    auxiliary:
+      overlap_filtering:
+        threshold: 0.35

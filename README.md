@@ -4,8 +4,10 @@ Turn one video into a folder of cropped images for each estimated person. A pers
 local to a single run. The project does not assign names or link people across videos.
 
 **Status.** The default pipeline filters Re-ID candidates with dual NMS and
-occlusion matching. Local inference loads converted YOLOv5 safetensors and the
-Swin Re-ID checkpoint. No model weights or visitor footage are stored in Git.
+occlusion matching. Experiment runs can snapshot the resolved config and reuse
+decoded YOLO predictions plus Re-ID embeddings. Local inference loads converted
+YOLOv5 safetensors and the Swin Re-ID checkpoint. No model weights or visitor
+footage are stored in Git.
 
 This project is licensed under AGPL-3.0-only. See [LICENSE](LICENSE) and
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
@@ -45,6 +47,43 @@ The output directory must be missing or empty. Each kept crop is written as
 - `summary.json` — counts, threshold and local weight filenames
 
 A valid video with no accepted people still writes empty metadata and exits 0.
+
+## Experiments and cache
+
+The original single-video command remains available. Experiment commands write a
+new `outputs/<run_id>/` directory and never overwrite an earlier run. Snapshots
+are stored as `config.json` because this project loads JSON and YAML.
+
+```bash
+uv run --locked --group models track2gallery cache --source data/sample.mp4 --config configs/models.local.json
+uv run --locked --group models track2gallery run --source data/sample.mp4 --config configs/models.local.json \
+  --experiment configs/experiments/exp01_baseline.yaml --cache-mode auto
+uv run --locked --group models track2gallery benchmark --source data/sample.mp4 --config configs/models.local.json \
+  --configs configs/experiments --cache-mode auto
+uv run --locked --group models track2gallery run --source data/sample.mp4 \
+  --config outputs/<run_id>/config.json --cache-mode readonly
+```
+
+Replace `<run_id>` with the directory printed by `run` or listed in
+`outputs/benchmarks/<batch_id>/summary.csv`. `cache` only fills the YOLO layer.
+The first full run still needs `--cache-mode auto` to compute missing Re-ID
+embeddings. `--cache-dir` defaults to `cache/`.
+
+| Mode | Behavior |
+| --- | --- |
+| `auto` | Reuse compatible entries and compute missing results. |
+| `readonly` | Fail on a missing or invalid entry without running inference. |
+| `off` | Bypass both inference caches for a reference run. |
+
+`exp01_baseline` inherits the shared settings. `exp02_no_merge` disables
+duplicate merging. `exp03_overlap_035` sets the auxiliary overlap threshold to
+0.35. Each experiment starts from a fresh copy of the shared config.
+
+Each run writes `config.json`, `metadata.json`, `metrics.json` and `gallery/`.
+Changing NMS or overlap rules reuses pre-NMS predictions and may require new
+Re-ID features. Changing detector weights, video content or input size creates a
+new YOLO cache key. Counts and timings describe pipeline differences only; they
+do not measure identity accuracy.
 
 ## Behavior
 
@@ -94,6 +133,8 @@ TRACK2GALLERY_REAL_MODELS=1 uv run --locked --group models pytest -q tests/integ
 - Raising the Auxiliary NMS IoU threshold can leave duplicate boxes in the
   occlusion branch. Two real people with heavy overlap can also be merged into
   one Auxiliary representative.
+- Inference caches and experiment outputs stay local under `cache/` and
+  `outputs/`. A cache hit can still decode the video to rebuild Re-ID crops.
 
 ## Model provenance
 
@@ -121,6 +162,7 @@ before public release.
 | [02](docs/spec/task02.md) | Group fragmented tracklets into identities using time constraints and appearance scores. |
 | [03](docs/spec/task03.md) | Connect video decoding, YOLOv5, Re-ID inference and gallery export in one CLI. |
 | [04](docs/spec/task04.md) | Filter Re-ID candidates with dual NMS and occlusion matching. |
+| [05](docs/spec/task05.md) | Snapshot experiment configs and reuse detector and Re-ID inference. |
 
 See the [roadmap](docs/roadmap.md) for acceptance criteria and [AGENTS.md](AGENTS.md)
 for contribution instructions. Start with [the local handoff](START_HERE.md).

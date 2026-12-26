@@ -52,3 +52,5 @@ htmlcov/
 *.tiff
 *.pem
 *.key
+/cache/
+*.local.yml

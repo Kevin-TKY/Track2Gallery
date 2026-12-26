@@ -59,6 +59,7 @@ class SwinReIDEncoder:
         self.model.to(self.device)
         self.model.eval()
         self.feature_dim = linear_num
+        self.encode_calls = 0
         self._verify_dummy_forward()
 
     def _verify_dummy_forward(self) -> None:
@@ -71,9 +72,17 @@ class SwinReIDEncoder:
         if not torch.isfinite(features).all():
             raise ModelLoadError("Re-ID dummy features are not finite")
 
+    def preprocess_tensor(self, frame_bgr: np.ndarray, detection: Detection) -> np.ndarray:
+        """Return the CPU float32 tensor that will be sent to the encoder."""
+
+        crop = crop_detection(frame_bgr, detection.bbox)
+        tensor = preprocess_crop(crop, self.torch)
+        return tensor.detach().cpu().numpy().astype(np.float32)
+
     def encode(self, frame_bgr: np.ndarray, detection: Detection) -> np.ndarray:
         crop = crop_detection(frame_bgr, detection.bbox)
         tensor = preprocess_crop(crop, self.torch).to(self.device)
+        self.encode_calls += 1
         flipped = self.torch.flip(tensor, dims=[3])
         with self.torch.no_grad():
             features = self.model(tensor) + self.model(flipped)

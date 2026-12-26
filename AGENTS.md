@@ -1,67 +1,44 @@
-# Track2Gallery agent instructions
+# Track2Gallery development guide
 
-For a full handoff read START_HERE.md, docs/roadmap.md and all three files under docs/spec/.
-The user authorizes the initial local commit and one local commit per completed task.
-Do not create a remote repository, set a remote, push, release, upload or change global Git
-configuration. Do not overwrite unrelated work. Keep the legacy project read-only.
+## Start with the current assignment
 
-## First commit
+Use the user's request, this file, the assigned specification in `docs/spec/`, and the
+current implementation and tests. Inspect the relevant call path before editing.
+Completed specifications are historical context. Consult a specific section only if a
+concrete ambiguity remains. The roadmap records progress and does not queue work.
 
-1. Verify the working directory, Git root, current branch, index, untracked files and
-   any history. Work in the extracted directory, never a parent or legacy repository.
-   Use Git, uv, and Python 3.12. Use existing tools or a user-local environment.
-   Never invent a Git identity or bypass hooks. If no usable author or committer exists,
-   report the missing setting. Continue independent work. Do not merge implementation
-   changes into the initial snapshot. A separate clean copy of the starter can be used
-   to retain the snapshot until the identity is available.
-2. In a fresh directory or empty main repository run the commands below. The preview
-   initializes an empty main branch when needed and prints the exact 19 starter files.
-   Review those paths and contents before committing. Do not add local assets.
-   The bootstrap script only stages the explicit list. It never pushes.
+Work in the existing repository. Check the Git root, branch, working tree and index.
+Preserve user edits and staged changes. Never rerun repository initialization, bootstrap,
+legacy import or checkpoint conversion as a routine development step.
 
-```bash
-uv sync --locked
-uv run --locked python scripts/bootstrap.py
-uv run --locked ruff format --check src tests scripts
-uv run --locked ruff check src tests scripts
-uv run --locked pytest -q tests
-uv run --locked track2gallery --version
-uv run --locked python scripts/bootstrap.py --commit
-git show --stat --oneline HEAD
-git status --short
-```
+Keep the legacy project read-only. Do not create a remote repository, set a remote,
+push, release, upload or change global Git configuration unless the user explicitly
+authorizes that action.
 
-3. If the root already has commits, inspect history and continue from the first unfinished
-   task. Never run bootstrap again on an initialized history. Do not create empty commits
-   or reset, rebase, amend or force an existing branch. If another repo encloses this
-   directory, leave it untouched. Work from a separate standalone project directory.
-   An interrupted staging step requires review of the entire index before retrying.
-   On an empty repository, if the exact reviewed starter set is already staged with no
-   unrelated changes, finish that commit directly using the subject in bootstrap.py.
+## Engineering conventions
 
-## Task loop
+- Reuse the production pipeline for the CLI, Python API and experiments. Keep domain
+  logic independent of disk layout, model imports and report generation.
+- Preserve existing defaults and behavior outside the assigned change. Keep source IDs,
+  frame indices, original prediction indices, detection IDs, tracklets and identities
+  distinct. Scope person IDs to one run of one video.
+- Use typed Python, small testable functions and English docstrings. Follow the existing
+  config schema. Validate unknown fields, avoid hidden defaults and keep CLI and API
+  behavior consistent. Manage dependencies with uv and update uv.lock when needed.
+- Keep default tests CPU-friendly and independent of model downloads, private footage
+  or network access. Use synthetic fixtures and explicit test doubles. Keep real-model
+  checks opt-in. Never silently substitute a fake model in production.
+- Keep original inputs read-only. Never commit local configs, credentials, photos,
+  weights, embeddings, prediction caches, experiment outputs or machine-specific paths.
+  Preserve model provenance and license notices. Do not use unrestricted pickle loading
+  in the application or for reading caches.
+- Do not change dual-NMS, duplicate merging, occlusion matching, tracking, Re-ID or
+  identity association semantics merely to make caching or experiments easier.
 
-- Implement tasks in order. Read legacy source as evidence only. Never run legacy scripts
-  or install legacy environments blindly. Do not change any legacy file or nested .git.
-  Do not commit images, weights, private paths, credentials, personal data or copied
-  third-party trees. Preserve fixture expectations. Document intentional behavior changes.
-- Keep algorithms separate from model I/O. Keep IDs and metadata explicit. Use English
-  docstrings and type hints. Limit identity scope to one video. Add dependencies with uv
-  only as needed. Keep the lockfile synchronized. Keep CPU tests independent of downloads
-  and private files. Put any real-model test behind explicit opt-in outside default CI.
-- For each task update docs/roadmap.md with status and evidence. Run the checks below.
-  Fix failures without weakening assertions. Review the diff, then stage only individually
-  reviewed source, config, docs and tests using git add -- followed by exact paths.
-  Never use git add ., git add -A or git add -f. Inspect git diff --cached --name-status,
-  git diff --cached and git diff --cached --check. Ensure git ls-files -- data weights
-  outputs is empty and verify no external data or unrelated edits are in the index.
-  Commit the verified work locally with the subject listed in docs/roadmap.md.
-- When external assets are unavailable, complete the independent implementation and test
-  it with explicit substitutes. Commit the verified subset with a truthful, narrower subject
-  and mark the real integration pending. Do not treat synthetic output as real parity.
-  Continue later independent tasks. Avoid redoing completed work if resumed.
-- Report commit hashes, checks, remaining uncertainties, model verification levels and
-  the actual command to run the pipeline. Do not mark tasks complete with failing tests.
+## Verify and document
+
+Run focused tests during development and the existing regression suite before handoff.
+Use the repository's CI commands if they have changed. The standard checks are below.
 
 ```bash
 uv sync --locked
@@ -71,3 +48,18 @@ uv run --locked pytest -q tests
 git diff --check
 git status --short
 ```
+
+Update README.md when user-facing behavior changes. Update only the relevant roadmap
+entry when progress changes. Keep verified evidence and outstanding limitations separate.
+Report unavailable assets honestly and continue independent tests. Never change expected
+answers merely to make a regression pass.
+
+## Git and handoff
+
+When authorized to commit, review and stage only the requested paths or hunks using
+`git add --` followed by exact paths. Never use `git add .`, `git add -A` or `git add -f`.
+Check `git diff --cached --name-status`, `git diff --cached` and `git diff --cached --check`.
+Ensure `git ls-files -- data weights outputs cache` is empty. Do not include unrelated
+staged work. Do not blanket-stage, reset, amend, bypass hooks, change Git identity, push,
+or publish without explicit authorization. Report what changed, the checks actually run,
+unresolved issues, and the local commit if created.

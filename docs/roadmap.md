@@ -1,23 +1,29 @@
-# Track2Gallery 開發計畫
+# Track2Gallery 開發進度
 
-目標是將單支影片轉成每人一個資料夾的 JPG 圖庫，並保留逐幀時間、位置與每次配對的依據。身份編號限單次影片，不涵蓋博物館地圖、停留分析或跨攝影機搜尋。
+專案將單支影片中的人物裁切圖依推定身份分組，保留來源影格、時間、位置及配對紀錄。每次執行獨立編號。
 
-## 本地提交順序
+## 已完成
 
-先照 [AGENTS.md](../AGENTS.md) 驗證起始套件，建立第一個 commit，接著連續完成各 Task。每次提交前更新此表的狀態與證據。用「合成驗收通過，待實測」標明外部依賴缺口。
+| 任務 | 交付內容 | 已驗證證據 |
+| --- | --- | --- |
+| 01　偵測框與短期追蹤 | 盤點舊版資料、整理本機模型，建立短期軌跡。 | 合成驗收：固定案例 3 軌跡 / 8 保留 / 5 排除。權重 SHA-256 已核對。起始 commit `86a94fa`，任務 commit `602be65`。 |
+| 02　身份關聯 | 依時間限制與外觀分數連接破碎軌跡。 | 合成驗收：固定案例 4 身份；Task 01 串接為 2 身份、5+3 框。舊版分數為 L2 特徵點積，門檻 0.58 且須嚴格大於。commit `b1425da`。 |
+| 03　影片與圖庫 | 整合 YOLOv5、Re-ID、影片解碼及圖庫匯出，保存逐框資訊。 | 合成驗收通過。本機實測：3743 偵測 / 48 軌跡 / 6 身份 / 1997 張圖。舊版同片決策對照仍缺參考輸出。commit `c5d3af6`。後續 provenance 紀錄見 `8167de3`。 |
+| 04　雙 NMS 與遮擋過濾 | 共用一次偵測推論。Primary 篩選高度與邊界，Auxiliary 合併重複框並標記遮擋，再匹配 Primary。 | 合成驗收：固定案例只保留框 4，推論一次。本機同一 60 秒片段：雙 NMS Primary 64 / too_small 0 / border 14 / overlap 0 / 送入追蹤 50 / 圖庫 50 / Re-ID 端點 2；舊流程偵測 87 / 圖庫 63 / Re-ID 端點 8。抽查顯示舊流程保留了貼底截斷框。commit `c4247fd`。 |
 
-| 階段 | 本地 commit 建議標題 | 驗收基準 | 狀態 |
-| --- | --- | --- | --- |
-| 起始 | chore: initialize Track2Gallery and define implementation tasks | 套件安裝、CLI 版本與說明、Ruff、pytest | 完成：`86a94fa` |
-| [01](spec/task01.md) | feat: document legacy assets and build filtered tracklets | 盤點來源與權重、13 框形成 3 條軌跡 | 合成驗收通過：42 tests；固定案例 3 軌跡 / 8 保留 / 5 排除。權重 SHA-256 已核對。模型載入與真實影片待 Task 03 |
-| [02](spec/task02.md) | feat: associate tracklets using temporal and appearance constraints | 6 條軌跡形成 4 個身份，時間衝突不配對 | 合成驗收通過：固定案例 4 身份；Task 01 串接為 2 身份、5+3 框。舊版分數為 L2 特徵點積，門檻 0.58 且須嚴格大於 |
-| [03](spec/task03.md) | feat: integrate video inference and export traceable galleries | 合成短片 2 人、8 張圖，另列真實權重與影片實測 | 合成驗收通過。本機實測：3743 偵測 / 48 軌跡 / 6 身份 / 1997 張圖。舊版同片決策對照仍缺參考輸出 |
-| [04](spec/task04.md) | feat: filter Re-ID candidates with dual NMS and occlusion matching | 固定案例只保留未遮擋 Primary 框；舊流程測試維持原答案 | 合成驗收通過：固定案例只保留框 4，推論一次。本機同一 60 秒片段：雙 NMS Primary 64 / too_small 0 / border 14 / overlap 0 / 送入追蹤 50 / 圖庫 50 / Re-ID 端點 2；舊流程偵測 87 / 圖庫 63 / Re-ID 端點 8。抽查顯示舊流程保留了貼底截斷框，雙 NMS 以 border 排除。不可只憑張數下降判定品質提升 |
+已知限制仍有效：正式偵測載入轉換後的 `yolov5x.safetensors`；原始 pickle 權重不會在執行期載入。場館遮罩、5 FPS 假設與 499 張上限未沿用。提高 Auxiliary NMS IoU 可能留下重複框；兩個高度重疊的真人可能被合併。沒有人工標註時，不可只憑圖庫張數宣稱身份準確率改善。
 
-## 舊版資料怎麼用
+## [Task 05　實驗設定快照與推論快取](spec/task05.md)
 
-1. Task 01 追蹤實際模型載入路徑、複製必要權重至本機，將證據整理至 docs/legacy_import_report.md。
-2. Task 02 核對 Re-ID 前處理、分數方向與門檻，測試合併決策。
-3. Task 03 實際載入模型並檢查 JPG、時間與座標。確認不再依賴舊版資料夾。
+**狀態：合成驗收通過，本機短片已實測。** 目標是讓同一支影片可以重複比較篩選參數，保留每次生效的完整設定和比較報表。
 
-先交付可重現的 Greedy 基準。多張代表圖、其他追蹤法和全域最佳化留待後續比較。
+| 驗收項目 | 通過條件 | 狀態 |
+| --- | --- | --- |
+| YOLO 快取 | 10 幀、三組實驗從空快取依序執行，推論幀數為 10、0、0。重啟後仍可命中。 | 合成通過：三組實驗 10、0、0；另開程序重跑仍為 0。 |
+| Re-ID 快取 | A、B、A 首輪只算兩張，B、C 次輪只補 C。 | 合成通過：首輪 2、次輪 1、重啟 0；更換 Re-ID 權重後重算特徵。 |
+| 結果一致性 | 關閉、建立和唯讀快取時，逐框篩選、軌跡、身份和裁切結果一致。 | 合成通過：off / auto / readonly 的框、身份與裁切像素一致。 |
+| 實驗重播 | 移除原實驗檔後可由快照重播，重跑保留舊輸出。 | 合成通過：刪除 exp02 後可用 `config.json` 重播；同名重跑產生新 run_id。 |
+| 失效與失敗 | 版本或輸入改變只失效相關快取。損壞資料在唯讀模式下明確失敗。 | 合成通過：換影片或 imgsz 只重算 YOLO；截斷分塊與損壞 embedding 在 readonly 失敗。 |
+| 實際影片 | 使用已授權的本地短片和模型，記錄推論計數、篩選統計與耗時。 | 本機 `outputs/segment-720.mp4` 解碼 302 幀。先 `cache` 推論 302 幀，三組實驗 YOLO 皆為 0。報表：`outputs/task05/benchmarks/20261226T173914Z-81ab49/summary.csv`。exp01 圖庫 50 / Re-ID 新算 2；exp02 圖庫 43 / overlap 6 / Re-ID 新算 4；exp03 圖庫 50 / Re-ID 新算 0。耗時含快取命中，不可據此宣稱準確率改善。 |
+
+合成測試：82 passed，3 個真實模型測試仍為 opt-in。快取與實驗輸出留在本機，未提交。

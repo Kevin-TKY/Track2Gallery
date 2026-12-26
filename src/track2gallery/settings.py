@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from track2gallery.config import TrackingConfig
+from track2gallery.config_io import ConfigIOError, load_mapping
 from track2gallery.detection_config import (
     DetectionConfig,
     DetectionConfigError,
@@ -47,22 +47,33 @@ class PipelineConfig:
     score_method: str
     detection: DetectionConfig
     notes: tuple[str, ...]
+    seed: int = 0
+    precision: str = "float32"
+    payload: dict[str, Any] | None = None
 
 
 def load_pipeline_config(path: Path, root: Path | None = None) -> PipelineConfig:
-    """Read a JSON config and resolve weight paths relative to the repository root."""
+    """Read a JSON or YAML config and resolve weight paths."""
 
-    if not path.is_file():
-        raise ConfigError(f"config file does not exist: {path}")
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ConfigError(f"config file is not valid JSON: {path}") from exc
+        payload = load_mapping(path)
+    except ConfigIOError as exc:
+        raise ConfigError(str(exc)) from exc
+    snapshot_root = payload.get("path_root")
+    if root is None and isinstance(snapshot_root, str) and snapshot_root:
+        base = Path(snapshot_root)
+    else:
+        base = root if root is not None else Path.cwd()
+    return pipeline_config_from_payload(payload, base)
+
+
+def pipeline_config_from_payload(payload: dict[str, Any], root: Path) -> PipelineConfig:
+    """Validate an already loaded mapping and resolve model paths."""
+
     if not isinstance(payload, dict):
         raise ConfigError("config root must be an object")
-    base = root if root is not None else Path.cwd()
-    detector = _asset(payload.get("detector"), base, "detector")
-    reid = _asset(payload.get("reid"), base, "reid")
+    detector = _asset(payload.get("detector"), root, "detector")
+    reid = _asset(payload.get("reid"), root, "reid")
     detector_cfg = payload.get("detector") or {}
     association = payload.get("association") or {}
     tracking_cfg = payload.get("tracking") or {}
@@ -79,6 +90,12 @@ def load_pipeline_config(path: Path, root: Path | None = None) -> PipelineConfig
     classes = detector_cfg.get("classes", [0])
     if not isinstance(classes, list) or not all(isinstance(item, int) for item in classes):
         raise ConfigError("detector.classes must be a list of integers")
+    seed = payload.get("seed", 0)
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ConfigError("seed must be an integer")
+    precision = payload.get("precision", "float32")
+    if not isinstance(precision, str) or not precision:
+        raise ConfigError("precision must be a non-empty string")
     try:
         detection, notes = load_detection_config(payload.get("detection"))
     except DetectionConfigError as exc:
@@ -100,7 +117,7 @@ def load_pipeline_config(path: Path, root: Path | None = None) -> PipelineConfig
             "apply only when detection.mode is 'legacy'"
         )
     return PipelineConfig(
-        root=base,
+        root=root,
         device=str(payload.get("device", "cpu")),
         camera_id=str(payload.get("camera_id", "")),
         detector=detector,
@@ -114,7 +131,142 @@ def load_pipeline_config(path: Path, root: Path | None = None) -> PipelineConfig
         score_method=score_method,
         detection=detection,
         notes=tuple(notes),
+        seed=seed,
+        precision=precision,
+        payload=payload,
     )
+
+
+def expand_config_payload(config: PipelineConfig) -> dict[str, Any]:
+    """Return a complete replayable snapshot of the effective settings."""
+
+    tracking = config.tracking
+    detection = config.detection
+    source = dict(config.payload or {})
+    snapshot = {
+        "path_root": str(config.root.resolve()),
+        "device": config.device,
+        "camera_id": config.camera_id,
+        "seed": config.seed,
+        "precision": config.precision,
+        "detector": {
+            **{
+                key: value
+                for key, value in (source.get("detector") or {}).items()
+                if key
+                not in {
+                    "weights_path",
+                    "config_path",
+                    "bytes",
+                    "sha256",
+                    "imgsz",
+                    "confidence_threshold",
+                    "nms_iou_threshold",
+                    "classes",
+                }
+            },
+            "weights_path": _relative_or_absolute(config.detector.weights_path, config.root),
+            "config_path": (
+                None
+                if config.detector.config_path is None
+                else _relative_or_absolute(config.detector.config_path, config.root)
+            ),
+            "bytes": config.detector.bytes,
+            "sha256": config.detector.sha256,
+            "imgsz": config.imgsz,
+            "confidence_threshold": config.confidence_threshold,
+            "nms_iou_threshold": config.nms_iou_threshold,
+            "classes": list(config.classes),
+        },
+        "reid": {
+            **{
+                key: value
+                for key, value in (source.get("reid") or {}).items()
+                if key not in {"weights_path", "config_path", "bytes", "sha256"}
+            },
+            "weights_path": _relative_or_absolute(config.reid.weights_path, config.root),
+            "config_path": (
+                None
+                if config.reid.config_path is None
+                else _relative_or_absolute(config.reid.config_path, config.root)
+            ),
+            "bytes": config.reid.bytes,
+            "sha256": config.reid.sha256,
+        },
+        "tracking": {
+            "min_area": tracking.min_area,
+            "min_aspect_ratio": tracking.min_aspect_ratio,
+            "max_aspect_ratio": tracking.max_aspect_ratio,
+            "duplicate_threshold": tracking.duplicate_threshold,
+            "overlap_threshold": tracking.overlap_threshold,
+            "max_distance": tracking.max_distance,
+            "max_frame_gap": tracking.max_frame_gap,
+            "min_tracklet_length": tracking.min_tracklet_length,
+        },
+        "association": {
+            "threshold": config.association_threshold,
+            "score_method": config.score_method,
+        },
+        "detection": {
+            "mode": detection.mode,
+            "primary": {
+                "confidence_threshold": detection.primary.confidence_threshold,
+                "nms_iou_threshold": detection.primary.nms_iou_threshold,
+                "min_height_ratio": detection.primary.min_height_ratio,
+                "border_margin_ratio": detection.primary.border_margin_ratio,
+            },
+            "auxiliary": {
+                "confidence_threshold": detection.auxiliary.confidence_threshold,
+                "nms_iou_threshold": detection.auxiliary.nms_iou_threshold,
+                "duplicate_merging": {
+                    "enabled": detection.auxiliary.duplicate_merging.enabled,
+                    "threshold": detection.auxiliary.duplicate_merging.threshold,
+                    "method": detection.auxiliary.duplicate_merging.method,
+                },
+                "overlap_filtering": {
+                    "threshold": detection.auxiliary.overlap_filtering.threshold,
+                    "asymmetric_threshold_high": (
+                        detection.auxiliary.overlap_filtering.asymmetric_threshold_high
+                    ),
+                    "asymmetric_threshold_low": (
+                        detection.auxiliary.overlap_filtering.asymmetric_threshold_low
+                    ),
+                },
+            },
+            "position_matching": {
+                "iou_threshold": detection.position_matching.iou_threshold,
+                "use_raw_prediction_id": detection.position_matching.use_raw_prediction_id,
+            },
+        },
+    }
+    return snapshot
+
+
+def compute_config_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Drop operational fields that must not affect config_hash."""
+
+    payload = dict(snapshot)
+    for key in (
+        "name",
+        "output",
+        "cache_mode",
+        "cache_dir",
+        "run_id",
+        "experiment",
+        "replay_video_sha256",
+        "replay_detector_sha256",
+        "replay_reid_sha256",
+    ):
+        payload.pop(key, None)
+    return payload
+
+
+def _relative_or_absolute(path: Path, root: Path) -> str:
+    resolved = path.resolve()
+    try:
+        return str(resolved.relative_to(root.resolve()))
+    except ValueError:
+        return str(resolved)
 
 
 def _asset(payload: Any, root: Path, role: str) -> ModelAsset:
@@ -128,11 +280,16 @@ def _asset(payload: Any, root: Path, role: str) -> ModelAsset:
     if config_path is not None:
         if not isinstance(config_path, str) or not config_path:
             raise ConfigError(f"{role}.config_path must be a relative path")
-        resolved_config = (root / config_path).resolve()
+        resolved_config = Path(config_path)
+        if not resolved_config.is_absolute():
+            resolved_config = (root / resolved_config).resolve()
     bytes_value = payload.get("bytes")
     sha_value = payload.get("sha256")
+    weights_path = Path(weights)
+    if not weights_path.is_absolute():
+        weights_path = (root / weights_path).resolve()
     return ModelAsset(
-        weights_path=(root / weights).resolve(),
+        weights_path=weights_path,
         config_path=resolved_config,
         bytes=int(bytes_value) if bytes_value is not None else None,
         sha256=str(sha_value) if sha_value is not None else None,

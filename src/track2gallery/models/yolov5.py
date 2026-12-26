@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from track2gallery.decoded import DecodedFrame, raw_predictions_from_decoded
 from track2gallery.filtering.dual_nms import RawPrediction
 from track2gallery.models.safe_load import (
     ModelLoadError,
@@ -154,6 +155,7 @@ class YOLOv5Detector:
         self.model.eval()
         self.stride = int(self.model.stride.max().item())
         self.inference_calls = 0
+        self.frames_inferred = 0
 
     def _infer_decoded(
         self, frame_bgr: np.ndarray
@@ -166,33 +168,34 @@ class YOLOv5Detector:
         with torch.no_grad():
             prediction = self.model(batch)[0][0].detach().cpu().numpy()
         self.inference_calls += 1
+        self.frames_inferred += 1
         return prediction, ratio, pad
+
+    def infer_decoded(self, frame_bgr: np.ndarray, frame_index: int) -> DecodedFrame:
+        """Return decoded model rows before class filtering, thresholds or NMS."""
+
+        prediction, ratio, pad = self._infer_decoded(frame_bgr)
+        height, width = frame_bgr.shape[:2]
+        array = np.asarray(prediction, dtype=np.float32)
+        if array.size == 0:
+            array = np.zeros((0, 6), dtype=np.float32)
+        return DecodedFrame(
+            frame_index=frame_index,
+            timestamp_ms=None,
+            time_source="unknown",
+            width=width,
+            height=height,
+            ratio=float(ratio),
+            pad=(float(pad[0]), float(pad[1])),
+            predictions=array,
+        )
 
     def predict_raw(self, frame_bgr: np.ndarray, frame_index: int) -> list[RawPrediction]:
         """Return decoded person boxes before confidence filtering or NMS."""
 
-        del frame_index
-        prediction, ratio, pad = self._infer_decoded(frame_bgr)
-        if prediction.size == 0:
-            return []
-        obj = prediction[:, 4]
-        class_scores = prediction[:, 5:]
-        class_ids = class_scores.argmax(axis=1)
-        # YOLOv5 decoded output stores objectness and class scores separately.
-        scores = obj * class_scores[np.arange(len(prediction)), class_ids]
-        selected = np.ones(len(prediction), dtype=bool)
-        if self.classes:
-            selected &= np.isin(class_ids, np.array(self.classes))
-        raw_ids = np.nonzero(selected)[0]
-        if raw_ids.size == 0:
-            return []
-        boxes = _xywh_to_xyxy(prediction[raw_ids][:, :4])
-        boxes = scale_boxes_unclipped(boxes, ratio, pad)
-        results: list[RawPrediction] = []
-        for raw_id, box, score in zip(raw_ids, boxes, scores[raw_ids], strict=True):
-            x1, y1, x2, y2 = (float(v) for v in box)
-            results.append(RawPrediction(int(raw_id), x1, y1, x2, y2, float(score)))
-        return results
+        return raw_predictions_from_decoded(
+            self.infer_decoded(frame_bgr, frame_index), self.classes
+        )
 
     def detect(
         self, frame_bgr: np.ndarray, frame_index: int

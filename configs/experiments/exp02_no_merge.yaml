@@ -1,0 +1,6 @@
+name: exp02_no_merge
+overrides:
+  detection:
+    auxiliary:
+      duplicate_merging:
+        enabled: false
