@@ -8,6 +8,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from track2gallery.detection_config import DetectionConfig
+from track2gallery.filtering.dual_nms import RawPrediction, filter_frame
 from track2gallery.structures import BoundingBox, Detection
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "task01.json"
@@ -43,6 +45,21 @@ def fixture_detections() -> list[tuple[int, int, BoundingBox, float]]:
     return rows
 
 
+def filtered_fixture() -> list[Detection]:
+    """Apply production filtering and preserve fixture IDs to verify tracker membership."""
+
+    frames: dict[int, list[RawPrediction]] = {}
+    for raw_id, index, box, score in fixture_detections():
+        frames.setdefault(index, []).append(
+            RawPrediction(raw_id, box.x1, box.y1, box.x2, box.y2, score)
+        )
+    return [
+        Detection(item.raw_prediction_id, index, item.bbox, item.confidence)
+        for index, raw in frames.items()
+        for item in filter_frame(raw, 800, 300, DetectionConfig()).kept
+    ]
+
+
 def color_for(detection_id: int) -> tuple[int, int, int]:
     return (
         (40 + detection_id * 15) % 256,
@@ -66,13 +83,11 @@ def painted_frames(width: int = 800, height: int = 300, count: int = 10) -> list
 class FixtureDetector:
     """Return the Task 01 fixture boxes for the matching frame."""
 
-    def detect(
-        self, frame_bgr: np.ndarray, frame_index: int
-    ) -> list[tuple[BoundingBox, float]]:
+    def predict_raw(self, frame_bgr: np.ndarray, frame_index: int) -> list[RawPrediction]:
         del frame_bgr
         return [
-            (box, confidence)
-            for _detection_id, frame, box, confidence in fixture_detections()
+            RawPrediction(raw_id, box.x1, box.y1, box.x2, box.y2, confidence)
+            for raw_id, frame, box, confidence in fixture_detections()
             if frame == frame_index
         ]
 
@@ -85,9 +100,9 @@ class TableEncoder:
         perpendicular = np.array([-head[1], head[0]], dtype=np.float32)
         second = 0.10 * head + np.sqrt(1.0 - 0.10**2) * perpendicular
         self.vectors = {
-            8: np.array([1.0, 0.0], dtype=np.float32),
-            9: second.astype(np.float32),
-            11: head.astype(np.float32),
+            7: np.array([1.0, 0.0], dtype=np.float32),
+            8: second.astype(np.float32),
+            10: head.astype(np.float32),
         }
 
     def encode(self, frame_bgr: np.ndarray, detection: Detection) -> np.ndarray:

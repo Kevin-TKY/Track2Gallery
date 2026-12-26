@@ -214,6 +214,8 @@ class YoloCacheReader:
             raise CacheError("yolo cache decode version is unsupported")
         if not manifest.get("complete"):
             raise CacheError("yolo cache is incomplete")
+        if not manifest.get("chunks") or not manifest.get("frame_count"):
+            raise CacheError("yolo cache contains no frames")
         for chunk in manifest.get("chunks", []):
             path = self.directory / chunk["name"]
             if not path.is_file():

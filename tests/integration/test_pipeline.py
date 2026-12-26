@@ -35,11 +35,6 @@ def _config(tmp_path: Path) -> Path:
             "weights_path": "missing-reid.pth",
             "config_path": "missing-reid.yaml",
         },
-        "association": {
-            "threshold": 0.58,
-            "score_method": "cosine_from_l2_normalized_dot",
-        },
-        "detection": {"mode": "legacy"},
     }
     path = tmp_path / "config.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
@@ -62,14 +57,35 @@ def test_cli_synthetic_gallery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("track2gallery.pipeline._load_encoder", lambda _config: TableEncoder())
     monkeypatch.chdir(tmp_path)
     assert (
-        main(["--source", str(video), "--output", str(output), "--config", str(config_path)])
+        main(
+            [
+                "run",
+                "--source",
+                str(video),
+                "--output-root",
+                str(output),
+                "--config",
+                str(config_path),
+                "--cache-mode",
+                "off",
+            ]
+        )
         == 0
     )
 
+    (run,) = output.iterdir()
+    output = run / "gallery"
     rows = _read_csv(output / "metadata" / "detections.csv")
-    assert len(rows) == 13
+    # Primary NMS suppresses raw prediction 4 before the CSV is built.
+    assert len(rows) == 12
+    assert "4" not in {row["raw_prediction_id"] for row in rows}
     rejected = [row for row in rows if row["rejection_reason"]]
-    assert len(rejected) == 5
+    assert {row["raw_prediction_id"]: row["rejection_reason"] for row in rejected} == {
+        "6": "overlap",
+        "7": "overlap",
+        "10": "too_short",
+        "12": "border",
+    }
     kept = [row for row in rows if not row["rejection_reason"]]
     assert len(kept) == 8
     images = sorted(output.glob("*/*.jpg"))
@@ -95,6 +111,7 @@ def test_cli_synthetic_gallery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     summary = json.loads((output / "metadata" / "summary.json").read_text(encoding="utf-8"))
     assert summary["identities"] == 2
     assert summary["images"] == 8
+    assert summary["association_threshold"] == 0.5
     tracklets = json.loads((output / "metadata" / "tracklets.json").read_text(encoding="utf-8"))
     assert len(tracklets["tracklets"]) == 3
     identities = json.loads(
@@ -112,7 +129,7 @@ def test_empty_video_writes_empty_metadata(tmp_path: Path) -> None:
     config = load_pipeline_config(_config(tmp_path), root=tmp_path)
 
     class _NoDetector:
-        def detect(self, frame_bgr, frame_index):
+        def predict_raw(self, frame_bgr, frame_index):
             del frame_bgr, frame_index
             return []
 
@@ -157,33 +174,29 @@ def test_duplicate_write_is_rejected(tmp_path: Path) -> None:
         builder.run(video, output)
 
 
-def test_exports_more_than_legacy_image_cap(tmp_path: Path) -> None:
+def test_exports_501_crops(tmp_path: Path) -> None:
     frames = []
-    detections_by_frame: dict[int, list[tuple[BoundingBox, float]]] = {}
-    detection_id = 1
+    detections_by_frame: dict[int, list[RawPrediction]] = {}
+    from track2gallery.filtering.dual_nms import RawPrediction
+
     for frame_index in range(2):
         image = np.zeros((80, 80, 3), dtype=np.uint8)
         boxes = []
-        # 501 boxes across two frames, all valid for a relaxed area threshold.
+        # Use a grid of disjoint small boxes with relaxed height and border rules.
         count = 251 if frame_index == 0 else 250
         for i in range(count):
-            x1 = float((i % 20) * 3)
-            y1 = float((i // 20) * 3)
+            x1 = float((i % 20) * 3 + 6)
+            y1 = float((i // 20) * 3 + 6)
             box = BoundingBox(x1, y1, x1 + 2, y1 + 2)
             image[int(box.y1) : int(box.y2), int(box.x1) : int(box.x2)] = (10, 20, 30)
-            boxes.append((box, 0.9))
-            detection_id += 1
+            boxes.append(RawPrediction(i, box.x1, box.y1, box.x2, box.y2, 0.9))
         frames.append(image)
         detections_by_frame[frame_index] = boxes
     video = tmp_path / "many.mp4"
     write_video(video, frames, fps=5.0)
     payload = json.loads(_config(tmp_path).read_text(encoding="utf-8"))
+    payload["detection"] = {"primary": {"min_height_ratio": 0.01, "border_margin_ratio": 0.0}}
     payload["tracking"] = {
-        "min_area": 1,
-        "min_aspect_ratio": 0.5,
-        "max_aspect_ratio": 4.0,
-        "duplicate_threshold": 0.99,
-        "overlap_threshold": 0.98,
         "max_distance": 5.0,
         "max_frame_gap": 3,
         "min_tracklet_length": 1,
@@ -193,7 +206,7 @@ def test_exports_more_than_legacy_image_cap(tmp_path: Path) -> None:
     config = load_pipeline_config(config_path, root=tmp_path)
 
     class _Many:
-        def detect(self, frame_bgr, frame_index):
+        def predict_raw(self, frame_bgr, frame_index):
             del frame_bgr
             return detections_by_frame[frame_index]
 
@@ -220,9 +233,10 @@ def test_cli_reports_missing_source(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("track2gallery.pipeline._load_encoder", lambda _config: TableEncoder())
     code = main(
         [
+            "run",
             "--source",
             str(tmp_path / "missing.mp4"),
-            "--output",
+            "--output-root",
             str(tmp_path / "out"),
             "--config",
             str(config_path),

@@ -19,14 +19,10 @@
     "tracklets": [
       {"tracklet_id": 1, "detection_ids": [1, 3, 8]},
       {"tracklet_id": 2, "detection_ids": [2, 5, 9]},
-      {"tracklet_id": 3, "detection_ids": [11, 13]}
+      {"tracklet_id": 4, "detection_ids": [11, 13]}
     ],
     "rejected": {
-      "4": "duplicate",
-      "6": "overlap",
-      "7": "overlap",
-      "10": "quality",
-      "12": "too_short"
+      "10": "too_short"
     }
   }
 }

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Protocol
 
 import numpy as np
@@ -17,7 +20,6 @@ from track2gallery.cache_store import (
     YoloCacheWriter,
     detector_cache_id,
     reid_feature_key,
-    yolo_cache_available,
 )
 from track2gallery.decoded import (
     CACHE_FORMAT_VERSION,
@@ -25,21 +27,19 @@ from track2gallery.decoded import (
     DecodedFrame,
     raw_predictions_from_decoded,
 )
-from track2gallery.export import DetectionTrace, write_gallery
+from track2gallery.export import DetectionTrace, stage_crop, write_gallery
 from track2gallery.filtering.dual_nms import RawPrediction, filter_frame
 from track2gallery.models.reid import crop_detection
 from track2gallery.models.safe_load import ModelLoadError, sha256_file
 from track2gallery.settings import PipelineConfig
-from track2gallery.structures import BoundingBox, Detection, TrackingResult
-from track2gallery.tracking.centroid import build_tracklets, track_detections
+from track2gallery.structures import Detection, TrackingResult
+from track2gallery.tracking.centroid import track_detections
 from track2gallery.video import VideoError, iter_frames
 
 
 class Detector(Protocol):
-    def detect(
-        self, frame_bgr: np.ndarray, frame_index: int
-    ) -> list[tuple[BoundingBox, float]]:
-        """Return person boxes for one frame."""
+    def predict_raw(self, frame_bgr: np.ndarray, frame_index: int) -> list[RawPrediction]:
+        """Return original-frame predictions before NMS."""
 
 
 class Encoder(Protocol):
@@ -110,16 +110,13 @@ class GalleryBuilder:
         if self.cache_mode != "off":
             cache_id = build_detector_cache_id(source_path, self.config, detector)
             stats.detector_cache_id = cache_id
-            if yolo_cache_available(self.cache_dir, cache_id):
-                try:
-                    cached_iter = YoloCacheReader(self.cache_dir, cache_id).iter_frames()
-                except CacheError as exc:
-                    if self.cache_mode == "readonly":
-                        raise PipelineError(f"yolo cache: {exc}") from exc
-                    cached_iter = None
-            elif self.cache_mode == "readonly":
-                raise PipelineError("yolo cache: missing compatible detector cache")
-            if cached_iter is None:
+            try:
+                cached_iter = YoloCacheReader(self.cache_dir, cache_id).iter_frames()
+            except CacheError as exc:
+                if self.cache_mode == "readonly":
+                    raise PipelineError(
+                        f"yolo cache: missing compatible detector cache ({exc})"
+                    ) from exc
                 detector = detector or _load_detector(self.config)
                 writer = YoloCacheWriter(self.cache_dir, cache_id)
         else:
@@ -127,7 +124,6 @@ class GalleryBuilder:
 
         detections: list[Detection] = []
         traces: dict[int, DetectionTrace] = {}
-        frames: dict[int, np.ndarray] = {}
         timestamps: dict[int, tuple[float | None, str]] = {}
         next_id = 1
         filter_rejected: dict[int, str] = {}
@@ -143,21 +139,7 @@ class GalleryBuilder:
         try:
             for frame in iter_frames(source_path):
                 stats.frames_processed += 1
-                timestamps[frame.frame_index] = (frame.timestamp_ms, frame.time_source)
                 height, width = frame.image.shape[:2]
-                if self.config.detection.mode == "legacy":
-                    if detector is None:
-                        detector = _load_detector(self.config)
-                    found = detector.detect(frame.image, frame.frame_index)
-                    if found:
-                        frames[frame.frame_index] = frame.image
-                    for box, confidence in found:
-                        detection = Detection(next_id, frame.frame_index, box, confidence)
-                        detections.append(detection)
-                        tracking_inputs.append(detection)
-                        next_id += 1
-                    continue
-
                 raw_items = _frame_raw_predictions(
                     frame.image,
                     frame.frame_index,
@@ -177,8 +159,8 @@ class GalleryBuilder:
                 auxiliary_groups += filtered.auxiliary_group_count
                 occlusion_groups += filtered.occlusion_group_count
                 frame_candidates = [*filtered.kept, *filtered.rejected]
-                if filtered.kept:
-                    frames[frame.frame_index] = frame.image
+                if frame_candidates:
+                    timestamps[frame.frame_index] = (frame.timestamp_ms, frame.time_source)
                 for candidate in frame_candidates:
                     detection = Detection(
                         next_id,
@@ -205,6 +187,8 @@ class GalleryBuilder:
                         tracking_inputs.append(detection)
                         sent_to_tracking += 1
                     next_id += 1
+            if cached_iter is not None and next(cached_iter, None) is not None:
+                raise PipelineError("yolo cache has extra frames")
             if writer is not None:
                 writer.finalize()
         except (VideoError, CacheError) as exc:
@@ -216,93 +200,94 @@ class GalleryBuilder:
                 writer.abort()
             raise
 
-        if self.config.detection.mode == "legacy":
-            tracking = build_tracklets(detections, self.config.tracking)
-        else:
-            tracking = track_detections(tracking_inputs, self.config.tracking)
-            merged_rejected = dict(filter_rejected)
-            merged_rejected.update(tracking.rejected)
-            tracking = TrackingResult(tracklets=tracking.tracklets, rejected=merged_rejected)
-
-        features = _encode_endpoints(
-            tracking,
-            frames,
-            encoder,
-            self.config,
-            self.cache_mode,
-            self.cache_dir,
-            stats,
+        del cached_iter
+        tracking = track_detections(tracking_inputs, self.config.tracking)
+        tracking = TrackingResult(
+            tracklets=tracking.tracklets, rejected=filter_rejected | tracking.rejected
         )
 
-        def score(previous: Detection, current: Detection) -> float:
-            return cosine_score(features[previous.detection_id], features[current.detection_id])
-
-        association = associate_tracklets(
-            tracking.tracklets, score, threshold=self.config.association_threshold
-        )
-        kept = sum(len(tracklet.detections) for tracklet in tracking.tracklets)
-        too_short = sum(1 for reason in tracking.rejected.values() if reason == "too_short")
-        retention = None if primary_candidates == 0 else kept / primary_candidates
-        summary = {
-            "source_id": source_path.name,
-            "detections": len(detections),
-            "rejected": len(tracking.rejected),
-            "tracklets": len(tracking.tracklets),
-            "identities": len(association.identities),
-            "images": kept,
-            "reid_images": stats.reid_requests,
-            "association_threshold": self.config.association_threshold,
-            "score_method": self.config.score_method,
-            "device": self.config.device,
-            "detector_device": self.config.detector_device,
-            "reid_device": self.config.reid_device,
-            "reid_batch_size": self.config.reid_batch_size,
-            "precision": self.config.precision,
-            "detector_weights": str(self.config.detector.weights_path.name),
-            "reid_weights": str(self.config.reid.weights_path.name),
-            "detection_mode": self.config.detection.mode,
-        }
-        if self.config.detection.mode == "dual_nms":
-            summary.update(
-                {
-                    "primary_candidates": primary_candidates,
-                    "rejected_too_small": rejected_too_small,
-                    "rejected_border": rejected_border,
-                    "rejected_overlap": rejected_overlap,
-                    "sent_to_tracking": sent_to_tracking,
-                    "auxiliary_nms": auxiliary_nms,
-                    "auxiliary_groups": auxiliary_groups,
-                    "occlusion_groups": occlusion_groups,
-                    "too_short": too_short,
-                    "retention": retention,
-                }
+        with TemporaryDirectory(dir=destination, prefix=".crops-") as temporary:
+            staged = Path(temporary)
+            bounds: dict[int, tuple[int, int, int, int]] = {}
+            endpoints = _stage_crops(
+                source_path, tracking, staged, bounds, stats.frames_processed
             )
-        write_gallery(
-            destination,
-            source_id=source_path.name,
-            camera_id=self.config.camera_id,
-            detections=detections,
-            frames=frames,
-            timestamps=timestamps,
-            tracking=tracking,
-            association=association,
-            summary=summary,
-            traces=traces,
-        )
+            features = _encode_endpoints(
+                endpoints, encoder, self.config, self.cache_mode, self.cache_dir, stats
+            )
+
+            def score(previous: Detection, current: Detection) -> float:
+                return cosine_score(
+                    features[previous.detection_id], features[current.detection_id]
+                )
+
+            association = associate_tracklets(
+                tracking.tracklets, score, threshold=self.config.association_threshold
+            )
+            kept = sum(len(tracklet.detections) for tracklet in tracking.tracklets)
+            too_short = sum(1 for reason in tracking.rejected.values() if reason == "too_short")
+            retention = None if primary_candidates == 0 else kept / primary_candidates
+            summary = {
+                "source_id": source_path.name,
+                "detections": len(detections),
+                "rejected": len(tracking.rejected),
+                "tracklets": len(tracking.tracklets),
+                "identities": len(association.identities),
+                "images": kept,
+                "reid_images": stats.reid_requests,
+                "association_threshold": self.config.association_threshold,
+                "score_method": self.config.score_method,
+                "device": self.config.device,
+                "detector_device": self.config.detector_device,
+                "reid_device": self.config.reid_device,
+                "reid_batch_size": self.config.reid_batch_size,
+                "precision": self.config.precision,
+                "detector_weights": str(self.config.detector.weights_path.name),
+                "reid_weights": str(self.config.reid.weights_path.name),
+                "detection_mode": "dual_nms",
+                "primary_candidates": primary_candidates,
+                "rejected_too_small": rejected_too_small,
+                "rejected_border": rejected_border,
+                "rejected_overlap": rejected_overlap,
+                "sent_to_tracking": sent_to_tracking,
+                "auxiliary_nms": auxiliary_nms,
+                "auxiliary_groups": auxiliary_groups,
+                "occlusion_groups": occlusion_groups,
+                "too_short": too_short,
+                "retention": retention,
+            }
+            write_gallery(
+                destination,
+                source_id=source_path.name,
+                camera_id=self.config.camera_id,
+                detections=detections,
+                staged=staged,
+                bounds=bounds,
+                timestamps=timestamps,
+                tracking=tracking,
+                association=association,
+                summary=summary,
+                traces=traces,
+            )
         stats.extra = {
-            "primary_candidates": primary_candidates,
-            "rejected_too_small": rejected_too_small,
-            "rejected_border": rejected_border,
-            "rejected_overlap": rejected_overlap,
-            "sent_to_tracking": sent_to_tracking,
-            "auxiliary_nms": auxiliary_nms,
-            "auxiliary_groups": auxiliary_groups,
-            "occlusion_groups": occlusion_groups,
-            "too_short": too_short,
-            "tracklets": len(tracking.tracklets),
-            "identities": len(association.identities),
-            "images": kept,
-            "retention": retention,
+            **{
+                key: summary[key]
+                for key in (
+                    "primary_candidates",
+                    "rejected_too_small",
+                    "rejected_border",
+                    "rejected_overlap",
+                    "sent_to_tracking",
+                    "auxiliary_nms",
+                    "auxiliary_groups",
+                    "occlusion_groups",
+                    "too_short",
+                    "tracklets",
+                    "identities",
+                    "images",
+                    "retention",
+                )
+            },
             "detector_requested": (
                 self.config.devices.detector_requested
                 if self.config.devices
@@ -451,91 +436,109 @@ def _decoded_from_raw(
     )
 
 
-def _encode_endpoints(
+def _stage_crops(
+    source: Path,
     tracking: TrackingResult,
-    frames: dict[int, np.ndarray],
+    staged: Path,
+    bounds: dict[int, tuple[int, int, int, int]],
+    frame_count: int,
+) -> Iterator[tuple[np.ndarray, Detection]]:
+    """Stream kept JPEGs to disk and yield lossless endpoint inputs in frame order."""
+
+    if not tracking.tracklets:
+        return
+    by_frame: dict[int, list[Detection]] = defaultdict(list)
+    endpoints: dict[int, int] = defaultdict(int)
+    for tracklet in tracking.tracklets:
+        for item in tracklet.detections:
+            by_frame[item.frame_index].append(item)
+        for endpoint in (tracklet.detections[0], tracklet.detections[-1]):
+            endpoints[endpoint.detection_id] += 1
+
+    count = 0
+    try:
+        for frame in iter_frames(source):
+            count += 1
+            for item in by_frame.pop(frame.frame_index, []):
+                bounds[item.detection_id] = stage_crop(staged, frame.image, item)
+                for _ in range(endpoints.get(item.detection_id, 0)):
+                    yield frame.image, item
+    except VideoError as exc:
+        raise PipelineError(str(exc)) from exc
+    if by_frame or count != frame_count:
+        raise PipelineError("video frame count changed during gallery export")
+
+
+def _encode_endpoints(
+    requests: Iterable[tuple[np.ndarray, Detection]],
     encoder: Encoder | None,
     config: PipelineConfig,
     cache_mode: str,
     cache_dir: Path,
     stats: InferenceStats,
 ) -> dict[int, np.ndarray]:
-    requests: list[Detection] = []
-    for tracklet in tracking.tracklets:
-        for endpoint in (tracklet.detections[0], tracklet.detections[-1]):
-            requests.append(endpoint)
-    stats.reid_requests = len(requests)
-    if not requests:
-        return {}
+    """Keep at most one Re-ID batch of input frames and deduplicate across batches."""
 
+    key_encoder = encoder
+    key_parts = None
     feature_dim = int(getattr(encoder, "feature_dim", 0) or 0)
-    keyed: list[tuple[Detection, str, np.ndarray]] = []
-    unique: dict[str, np.ndarray] = {}
-    for detection in requests:
-        tensor = _preprocess_for_key(frames[detection.frame_index], detection, encoder)
-        key = reid_feature_key(_reid_key_parts(config, encoder), tensor)
-        keyed.append((detection, key, tensor))
-        unique[key] = tensor
-    stats.reid_unique_keys = len(unique)
-
-    resolved: dict[str, np.ndarray] = {}
-    missing: list[str] = []
     cache = None if cache_mode == "off" else ReidCache(cache_dir)
-    for key in unique:
-        if cache is None:
-            missing.append(key)
-            continue
-        try:
-            cached = cache.get(key, feature_dim)
-        except CacheError:
-            if cache_mode == "readonly":
-                raise PipelineError(f"reid cache: damaged embedding for {key}") from None
-            cached = None
-        if cached is None:
-            missing.append(key)
-        else:
-            resolved[key] = cached
-            stats.reid_cache_hits += 1
-    if missing and cache_mode == "readonly":
-        raise PipelineError("reid cache: missing embedding")
-    if missing:
-        encoder = encoder or _load_encoder(config)
-        feature_dim = int(getattr(encoder, "feature_dim", 0) or feature_dim)
-        computed_for: dict[str, np.ndarray] = {}
-        pending: list[tuple[str, Detection]] = []
-        seen: set[str] = set()
-        for detection, key, _tensor in keyed:
-            if key not in missing or key in seen:
-                continue
-            pending.append((key, detection))
-            seen.add(key)
-        encode_batch = getattr(encoder, "encode_batch", None)
-        if encode_batch is not None:
-            vectors = encode_batch(
-                [(frames[detection.frame_index], detection) for _key, detection in pending]
-            )
-        else:
-            vectors = [
-                encoder.encode(frames[detection.frame_index], detection)
-                for _key, detection in pending
-            ]
-        for (key, _detection), vector in zip(pending, vectors, strict=True):
-            array = np.asarray(vector, dtype=np.float32)
-            if feature_dim == 0:
-                feature_dim = int(array.shape[0])
-            if array.shape != (feature_dim,) or not np.isfinite(array).all():
-                raise PipelineError("Re-ID produced an invalid feature vector")
-            computed_for[key] = array
-            stats.reid_computed += 1
-            if cache is not None:
-                cache.put(key, array, feature_dim)
-        resolved.update(computed_for)
-        stats.extra["reid_forward_device"] = getattr(encoder, "forward_device", "")
-        stats.extra["reid_forward_calls"] = int(getattr(encoder, "forward_calls", 0) or 0)
-
+    resolved: dict[str, np.ndarray] = {}
     features: dict[int, np.ndarray] = {}
-    for detection, key, _tensor in keyed:
-        features[detection.detection_id] = resolved[key]
+    items = iter(requests)
+    while batch := list(islice(items, config.reid_batch_size)):
+        stats.reid_requests += len(batch)
+        if key_parts is None:
+            key_parts = _reid_key_parts(config, key_encoder)
+        pending: dict[str, tuple[np.ndarray, Detection]] = {}
+        keys: dict[int, str] = {}
+        for frame, detection in batch:
+            tensor = _preprocess_for_key(frame, detection, key_encoder)
+            key = reid_feature_key(key_parts, tensor)
+            keys[detection.detection_id] = key
+            if key in resolved or key in pending:
+                continue
+            try:
+                cached = cache.get(key, feature_dim) if cache is not None else None
+            except CacheError as exc:
+                if cache_mode == "readonly":
+                    raise PipelineError(f"reid cache: damaged embedding for {key}") from exc
+                cached = None
+            if cached is not None:
+                resolved[key] = cached
+                stats.reid_cache_hits += 1
+            elif cache_mode == "readonly":
+                raise PipelineError("reid cache: missing embedding")
+            else:
+                pending[key] = (frame, detection)
+        if pending:
+            encoder = encoder or _load_encoder(config)
+            feature_dim = int(getattr(encoder, "feature_dim", 0) or feature_dim)
+            encode_batch = getattr(encoder, "encode_batch", None)
+            vectors = (
+                encode_batch(list(pending.values()))
+                if encode_batch is not None
+                else [encoder.encode(*pair) for pair in pending.values()]
+            )
+            for key, vector in zip(pending, vectors, strict=True):
+                array = np.asarray(vector, dtype=np.float32)
+                if not feature_dim and array.ndim == 1:
+                    feature_dim = array.shape[0]
+                if (
+                    not feature_dim
+                    or array.shape != (feature_dim,)
+                    or not np.isfinite(array).all()
+                ):
+                    raise PipelineError("Re-ID produced an invalid feature vector")
+                resolved[key] = array
+                stats.reid_computed += 1
+                if cache is not None:
+                    cache.put(key, array, feature_dim)
+            stats.extra["reid_forward_device"] = getattr(encoder, "forward_device", "")
+            stats.extra["reid_forward_calls"] = int(getattr(encoder, "forward_calls", 0) or 0)
+        features.update({item: resolved[key] for item, key in keys.items()})
+        del batch, pending, frame, tensor
+    stats.reid_unique_keys = len(resolved)
     return features
 
 
@@ -545,10 +548,7 @@ def _preprocess_for_key(
     preprocess = getattr(encoder, "preprocess_tensor", None) if encoder is not None else None
     if preprocess is not None:
         return np.asarray(preprocess(frame, detection))
-    try:
-        crop = crop_detection(frame, detection.bbox)
-    except ValueError:
-        crop = np.zeros((1, 1, 3), dtype=np.uint8)
+    crop = crop_detection(frame, detection.bbox)
     return np.ascontiguousarray(crop)
 
 
@@ -568,12 +568,6 @@ def _reid_key_parts(config: PipelineConfig, encoder: Encoder | None) -> dict[str
         "backend": config.reid_device,
         "format_version": CACHE_FORMAT_VERSION,
     }
-
-
-def _guess_dim(encoder: Encoder | None) -> int:
-    if encoder is not None and getattr(encoder, "feature_dim", None):
-        return int(encoder.feature_dim)
-    return 512
 
 
 def _digest_or_fallback(path: Path, configured: str | None) -> str:
@@ -606,8 +600,6 @@ def _load_detector(config: PipelineConfig) -> Detector:
             expected_bytes=config.detector.bytes,
             expected_sha256=config.detector.sha256,
             imgsz=config.imgsz,
-            confidence_threshold=config.confidence_threshold,
-            nms_iou_threshold=config.nms_iou_threshold,
             classes=config.classes,
             device=config.detector_device,
         )
@@ -631,7 +623,3 @@ def _load_encoder(config: PipelineConfig) -> Encoder:
         )
     except ModelLoadError as exc:
         raise PipelineError(str(exc)) from exc
-
-
-DetectorFactory = Callable[[PipelineConfig], Detector]
-EncoderFactory = Callable[[PipelineConfig], Encoder]

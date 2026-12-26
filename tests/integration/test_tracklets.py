@@ -6,38 +6,22 @@ import json
 import random
 from pathlib import Path
 
+from tests.helpers import filtered_fixture
 from track2gallery.config import TrackingConfig
-from track2gallery.structures import BoundingBox, Detection
-from track2gallery.tracking.centroid import build_tracklets
+from track2gallery.structures import Detection
+from track2gallery.tracking.centroid import track_detections
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "task01.json"
 
 
-def _load_detections() -> list[Detection]:
-    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    columns = payload["columns"]
-    detections: list[Detection] = []
-    for row in payload["detections"]:
-        values = dict(zip(columns, row, strict=True))
-        detections.append(
-            Detection(
-                int(values["detection_id"]),
-                int(values["frame_index"]),
-                BoundingBox(values["x1"], values["y1"], values["x2"], values["y2"]),
-                float(values["confidence"]),
-            )
-        )
-    return detections
-
-
 def _assert_fixture_result(detections: list[Detection]) -> None:
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    result = build_tracklets(detections, TrackingConfig())
+    result = track_detections(detections, TrackingConfig())
     expected_tracklets = payload["expected"]["tracklets"]
     expected_rejected = {
         int(key): reason for key, reason in payload["expected"]["rejected"].items()
     }
-    assert len(detections) == 13
+    assert len(detections) == 9
     assert len(result.tracklets) == 3
     kept_ids = [
         detection.detection_id
@@ -45,7 +29,7 @@ def _assert_fixture_result(detections: list[Detection]) -> None:
         for detection in tracklet.detections
     ]
     assert len(kept_ids) == 8
-    assert [tracklet.tracklet_id for tracklet in result.tracklets] == [1, 2, 3]
+    assert [tracklet.tracklet_id for tracklet in result.tracklets] == [1, 2, 4]
     for tracklet, expected in zip(result.tracklets, expected_tracklets, strict=True):
         assert tracklet.tracklet_id == expected["tracklet_id"]
         assert [item.detection_id for item in tracklet.detections] == expected["detection_ids"]
@@ -58,15 +42,15 @@ def _assert_fixture_result(detections: list[Detection]) -> None:
     assert result.rejected == expected_rejected
     seen = set(kept_ids) | set(result.rejected)
     assert seen == {detection.detection_id for detection in detections}
-    assert len(kept_ids) + len(result.rejected) == 13
+    assert len(kept_ids) + len(result.rejected) == 9
 
 
 def test_task01_fixture() -> None:
-    _assert_fixture_result(_load_detections())
+    _assert_fixture_result(filtered_fixture())
 
 
 def test_task01_fixture_reversed_and_shuffled() -> None:
-    detections = _load_detections()
+    detections = filtered_fixture()
     _assert_fixture_result(list(reversed(detections)))
     shuffled = list(detections)
     random.Random(2026).shuffle(shuffled)

@@ -78,37 +78,30 @@ class PositionMatchingConfig:
 class DetectionConfig:
     """Production detection mode and dual-NMS parameters."""
 
-    mode: str = "dual_nms"
     primary: PrimaryDetectionConfig = PrimaryDetectionConfig()
     auxiliary: AuxiliaryDetectionConfig = AuxiliaryDetectionConfig()
     position_matching: PositionMatchingConfig = PositionMatchingConfig()
 
 
-def load_detection_config(payload: dict[str, Any] | None) -> tuple[DetectionConfig, list[str]]:
+def load_detection_config(payload: dict[str, Any] | None) -> DetectionConfig:
     """Parse detection settings, filling dual-NMS defaults when fields are absent."""
 
-    notes: list[str] = []
-    data = payload or {}
+    data = {} if payload is None else payload
     if not isinstance(data, dict):
         raise DetectionConfigError("detection must be an object")
-    mode = data.get("mode", "dual_nms")
-    if mode not in {"dual_nms", "legacy"}:
-        raise DetectionConfigError("detection.mode must be 'dual_nms' or 'legacy'")
-    if payload is None:
-        notes.append(
-            "detection settings were missing; dual-NMS defaults were applied and "
-            "legacy single-threshold detector.confidence_threshold / "
-            "detector.nms_iou_threshold are not used by the new flow"
-        )
-    primary_raw = data.get("primary") or {}
-    auxiliary_raw = data.get("auxiliary") or {}
-    matching_raw = data.get("position_matching") or {}
-    merging_raw = auxiliary_raw.get("duplicate_merging") or {}
-    overlap_raw = auxiliary_raw.get("overlap_filtering") or {}
-    if not all(
-        isinstance(item, dict)
-        for item in (primary_raw, auxiliary_raw, matching_raw, merging_raw, overlap_raw)
-    ):
+    if data.get("mode", "dual_nms") != "dual_nms":
+        raise DetectionConfigError("detection.mode must be 'dual_nms'")
+    keys = set(data) - {"mode", "primary", "auxiliary", "position_matching"}
+    if keys:
+        raise DetectionConfigError(f"unknown field detection.{sorted(keys)[0]}")
+    primary_raw = data.get("primary", {})
+    auxiliary_raw = data.get("auxiliary", {})
+    matching_raw = data.get("position_matching", {})
+    if not all(isinstance(item, dict) for item in (primary_raw, auxiliary_raw, matching_raw)):
+        raise DetectionConfigError("detection nested settings must be objects")
+    merging_raw = auxiliary_raw.get("duplicate_merging", {})
+    overlap_raw = auxiliary_raw.get("overlap_filtering", {})
+    if not isinstance(merging_raw, dict) or not isinstance(overlap_raw, dict):
         raise DetectionConfigError("detection nested settings must be objects")
 
     primary = PrimaryDetectionConfig(
@@ -192,12 +185,4 @@ def load_detection_config(payload: dict[str, Any] | None) -> tuple[DetectionConf
             "detection.position_matching.use_raw_prediction_id",
         ),
     )
-    return (
-        DetectionConfig(
-            mode=mode,
-            primary=primary,
-            auxiliary=auxiliary,
-            position_matching=matching,
-        ),
-        notes,
-    )
+    return DetectionConfig(primary=primary, auxiliary=auxiliary, position_matching=matching)

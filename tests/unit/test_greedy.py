@@ -23,7 +23,7 @@ def _tracklet(tracklet_id: int, start: int, end: int, det_base: int | None = Non
 
 
 def test_empty_association() -> None:
-    result = associate_tracklets([], lambda _a, _b: 1.0, threshold=0.58)
+    result = associate_tracklets([], lambda _a, _b: 1.0, threshold=0.5)
     assert result.identities == []
     assert result.decisions == []
 
@@ -32,7 +32,7 @@ def test_same_start_frame_creates_separate_identities() -> None:
     result = associate_tracklets(
         [_tracklet(2, 0, 3), _tracklet(1, 0, 2)],
         lambda _a, _b: 0.99,
-        threshold=0.58,
+        threshold=0.5,
     )
     assert [item.label for item in result.identities] == ["0001", "0002"]
     assert [item.reason for item in result.decisions] == ["no_candidate", "no_candidate"]
@@ -50,7 +50,7 @@ def test_tail_cannot_be_reused_after_match() -> None:
     result = associate_tracklets(
         [_tracklet(1, 0, 1), _tracklet(2, 3, 4), _tracklet(3, 6, 7)],
         score,
-        threshold=0.58,
+        threshold=0.5,
     )
     assert [tracklet.tracklet_id for tracklet in result.identities[0].tracklets] == [1, 2]
     assert result.decisions[2].reason == "below_threshold"
@@ -61,7 +61,7 @@ def test_skipped_tracklet_ids_are_preserved() -> None:
     result = associate_tracklets(
         [_tracklet(8, 0, 1), _tracklet(3, 4, 5)],
         lambda _a, _b: 0.1,
-        threshold=0.58,
+        threshold=0.5,
     )
     assert [item.tracklets[0].tracklet_id for item in result.identities] == [8, 3]
     assert [item.identity_id for item in result.decisions] == ["0001", "0002"]
@@ -73,21 +73,21 @@ def test_invalid_association_inputs() -> None:
     duplicate_id = Tracklet(1, [Detection(3, 4, box, 0.9), Detection(4, 5, box, 0.9)])
     reused = Tracklet(2, [Detection(2, 4, box, 0.9), Detection(5, 5, box, 0.9)])
     with pytest.raises(ValueError, match="unique"):
-        associate_tracklets([first, duplicate_id], lambda _a, _b: 0.9, threshold=0.58)
+        associate_tracklets([first, duplicate_id], lambda _a, _b: 0.9, threshold=0.5)
     with pytest.raises(ValueError, match="unique"):
-        associate_tracklets([first, reused], lambda _a, _b: 0.9, threshold=0.58)
+        associate_tracklets([first, reused], lambda _a, _b: 0.9, threshold=0.5)
     with pytest.raises(ValueError, match="threshold"):
         associate_tracklets([first], lambda _a, _b: 0.9, threshold=math.nan)
     with pytest.raises(ValueError, match="score"):
         associate_tracklets(
             [first, Tracklet(2, [Detection(8, 4, box, 0.9), Detection(9, 5, box, 0.9)])],
             lambda _a, _b: math.inf,
-            threshold=0.58,
+            threshold=0.5,
         )
 
 
 def test_does_not_mutate_input_tracklets() -> None:
     tracklets = [_tracklet(1, 0, 1), _tracklet(2, 3, 4)]
     snapshot = [(item.tracklet_id, list(item.detections)) for item in tracklets]
-    associate_tracklets(tracklets, lambda _a, _b: 0.9, threshold=0.58)
+    associate_tracklets(tracklets, lambda _a, _b: 0.9, threshold=0.5)
     assert [(item.tracklet_id, list(item.detections)) for item in tracklets] == snapshot

@@ -354,15 +354,15 @@ def _check_replay_inputs(shared_config: Path, source: Path, config: PipelineConf
         actual = sha256_file(source)
         if actual != recorded_video:
             raise ExperimentError("replay refused: video hash does not match the snapshot")
-    recorded_detector = payload.get("replay_detector_sha256")
-    if isinstance(recorded_detector, str) and recorded_detector:
+    for name, asset in (("detector", config.detector), ("reid", config.reid)):
+        recorded = payload.get(f"replay_{name}_sha256")
+        if not isinstance(recorded, str) or not recorded:
+            continue
         actual = (
-            sha256_file(config.detector.weights_path)
-            if config.detector.weights_path.is_file()
-            else config.detector.sha256
+            sha256_file(asset.weights_path) if asset.weights_path.is_file() else asset.sha256
         )
-        if actual != recorded_detector:
-            raise ExperimentError("replay refused: detector hash does not match the snapshot")
+        if actual != recorded:
+            raise ExperimentError(f"replay refused: {name} hash does not match the snapshot")
 
 
 def _base_metadata(

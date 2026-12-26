@@ -77,8 +77,11 @@ def test_converted_yolov5_safetensors_loads_and_runs() -> None:
     )
     frame = np.zeros((300, 800, 3), dtype=np.uint8)
     frame[20:260, 100:200] = (40, 80, 160)
-    detections = detector.detect(frame, 0)
+    from track2gallery.detection_config import DetectionConfig
+    from track2gallery.filtering.dual_nms import filter_frame
+
+    detections = filter_frame(detector.predict_raw(frame, 0), 800, 300, DetectionConfig()).kept
     assert isinstance(detections, list)
-    for box, confidence in detections:
-        assert 0.0 <= confidence <= 1.0
+    for box in detections:
+        assert 0.75 < box.confidence <= 1.0
         assert box.x2 > box.x1 and box.y2 > box.y1

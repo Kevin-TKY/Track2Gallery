@@ -6,12 +6,12 @@ import json
 import random
 from pathlib import Path
 
+from tests.helpers import filtered_fixture
 from track2gallery.association import associate_tracklets
 from track2gallery.config import TrackingConfig
 from track2gallery.structures import BoundingBox, Detection, Tracklet
-from track2gallery.tracking.centroid import build_tracklets
+from track2gallery.tracking.centroid import track_detections
 
-TASK01 = Path(__file__).resolve().parents[1] / "fixtures" / "task01.json"
 TASK02 = Path(__file__).resolve().parents[1] / "fixtures" / "task02.json"
 
 
@@ -91,20 +91,8 @@ def test_task02_reordered_input() -> None:
 
 
 def test_task01_tracklets_associate_into_two_identities() -> None:
-    payload = json.loads(TASK01.read_text(encoding="utf-8"))
-    detections = []
-    for row in payload["detections"]:
-        detection_id, frame_index, x1, y1, x2, y2, confidence = row
-        detections.append(
-            Detection(
-                int(detection_id),
-                int(frame_index),
-                BoundingBox(x1, y1, x2, y2),
-                float(confidence),
-            )
-        )
-    tracking = build_tracklets(detections, TrackingConfig())
-    scores = {(1, 3): 0.90, (2, 3): 0.10}
+    tracking = track_detections(filtered_fixture(), TrackingConfig())
+    scores = {(1, 4): 0.90, (2, 4): 0.10}
 
     def score(previous: Detection, current: Detection) -> float:
         tail_tracklet = next(
@@ -122,12 +110,12 @@ def test_task01_tracklets_associate_into_two_identities() -> None:
             raise AssertionError(f"unexpected score lookup {key}")
         return scores[key]
 
-    result = associate_tracklets(tracking.tracklets, score, threshold=0.58)
+    result = associate_tracklets(tracking.tracklets, score, threshold=0.5)
     assert len(result.identities) == 2
     counts = [
         sum(len(tracklet.detections) for tracklet in identity.tracklets)
         for identity in result.identities
     ]
     assert counts == [5, 3]
-    assert [tracklet.tracklet_id for tracklet in result.identities[0].tracklets] == [1, 3]
+    assert [tracklet.tracklet_id for tracklet in result.identities[0].tracklets] == [1, 4]
     assert [tracklet.tracklet_id for tracklet in result.identities[1].tracklets] == [2]
