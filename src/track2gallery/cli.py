@@ -15,7 +15,7 @@ from track2gallery.experiments import (
     run_experiment,
 )
 from track2gallery.pipeline import GalleryBuilder, PipelineError
-from track2gallery.settings import ConfigError, load_pipeline_config
+from track2gallery.settings import ConfigError, apply_cli_devices, load_pipeline_config
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -23,6 +23,13 @@ def main(argv: list[str] | None = None) -> int:
     if args and args[0] in {"cache", "run", "benchmark"}:
         return _subcommand(args)
     return _legacy(args)
+
+
+def _add_device_arguments(parser: ArgumentParser) -> None:
+    parser.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"])
+    parser.add_argument("--detector-device", choices=["auto", "cpu", "mps", "cuda"])
+    parser.add_argument("--reid-device", choices=["auto", "cpu", "mps", "cuda"])
+    parser.add_argument("--reid-batch-size", type=int)
 
 
 def _legacy(argv: list[str]) -> int:
@@ -41,6 +48,7 @@ def _legacy(argv: list[str]) -> int:
         default=Path("configs/models.local.json"),
         help="local model and pipeline configuration",
     )
+    _add_device_arguments(parser)
     parsed = parser.parse_args(argv)
     if parsed.source is None and parsed.output is None:
         parser.print_help()
@@ -50,6 +58,13 @@ def _legacy(argv: list[str]) -> int:
         return 1
     try:
         config = load_pipeline_config(parsed.config, root=Path.cwd())
+        config = apply_cli_devices(
+            config,
+            global_cli=parsed.device,
+            detector_cli=parsed.detector_device,
+            reid_cli=parsed.reid_device,
+            reid_batch_size=parsed.reid_batch_size,
+        )
         for note in config.notes:
             print(note, file=sys.stderr)
         GalleryBuilder(config).run(parsed.source, parsed.output)
@@ -57,6 +72,27 @@ def _legacy(argv: list[str]) -> int:
         print(str(exc), file=sys.stderr)
         return 1
     return 0
+
+
+def _cli_overrides(parsed: object) -> dict[str, object]:
+    overrides: dict[str, object] = {}
+    device = getattr(parsed, "device", None)
+    detector_device = getattr(parsed, "detector_device", None)
+    reid_device = getattr(parsed, "reid_device", None)
+    batch_size = getattr(parsed, "reid_batch_size", None)
+    if device:
+        overrides["device"] = device
+        overrides["runtime"] = {"device": device}
+    if detector_device:
+        overrides["detector"] = {"device": detector_device}
+    if reid_device or batch_size is not None:
+        reid: dict[str, object] = {}
+        if reid_device:
+            reid["device"] = reid_device
+        if batch_size is not None:
+            reid["batch_size"] = batch_size
+        overrides["reid"] = reid
+    return overrides
 
 
 def _subcommand(argv: list[str]) -> int:
@@ -69,11 +105,13 @@ def _subcommand(argv: list[str]) -> int:
     parser.add_argument("--cache-mode", choices=["auto", "readonly", "off"], default="auto")
     parser.add_argument("--cache-dir", type=Path, default=Path("cache"))
     parser.add_argument("--output-root", type=Path, default=Path("outputs"))
+    _add_device_arguments(parser)
     parsed = parser.parse_args(argv)
+    overrides = _cli_overrides(parsed)
     try:
         if parsed.command == "cache":
             _name, config, _snapshot, _overrides = resolve_experiment_config(
-                parsed.config, parsed.experiment
+                parsed.config, parsed.experiment, cli_overrides=overrides or None
             )
             result = precompute_detector_cache(parsed.source, config, parsed.cache_dir)
             print(result)
@@ -86,6 +124,7 @@ def _subcommand(argv: list[str]) -> int:
                 output_root=parsed.output_root,
                 cache_dir=parsed.cache_dir,
                 cache_mode=parsed.cache_mode,
+                cli_overrides=overrides or None,
             )
             print(run_dir)
             return 0
@@ -99,6 +138,7 @@ def _subcommand(argv: list[str]) -> int:
             output_root=parsed.output_root,
             cache_dir=parsed.cache_dir,
             cache_mode=parsed.cache_mode,
+            cli_overrides=overrides or None,
         )
         print(summary)
         return code

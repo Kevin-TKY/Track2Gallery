@@ -1,5 +1,9 @@
 {
   "device": "cpu",
+  "runtime": {
+    "device": "cpu",
+    "precision": "float32"
+  },
   "camera_id": "",
   "detector": {
     "role": "person_detector",
@@ -18,6 +22,7 @@
     "license_current_upstream": "AGPL-3.0",
     "license_at_v7_release": "GPL-3.0",
     "classes": [0],
+    "device": "cpu",
     "imgsz": 640,
     "confidence_threshold": 0.5,
     "nms_iou_threshold": 0.95,
@@ -35,6 +40,8 @@
     "bytes": 350757299,
     "sha256": "9b84cf50d7b7e2ace6e49a6ce3970c0b76f0a519a88e574636e08c84c651f03b",
     "architecture": "ft_net_swin / swin_base_patch4_window7_224",
+    "device": "cpu",
+    "batch_size": 32,
     "upstream": "https://github.com/layumi/Person_reID_baseline_pytorch",
     "upstream_revision": null,
     "license": "MIT",

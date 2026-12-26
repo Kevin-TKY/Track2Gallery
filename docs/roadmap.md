@@ -27,3 +27,17 @@
 | 實際影片 | 使用已授權的本地短片和模型，記錄推論計數、篩選統計與耗時。 | 本機 `outputs/segment-720.mp4` 解碼 302 幀。先 `cache` 推論 302 幀，三組實驗 YOLO 皆為 0。報表：`outputs/task05/benchmarks/20261226T173914Z-81ab49/summary.csv`。exp01 圖庫 50 / Re-ID 新算 2；exp02 圖庫 43 / overlap 6 / Re-ID 新算 4；exp03 圖庫 50 / Re-ID 新算 0。耗時含快取命中，不可據此宣稱準確率改善。 |
 
 合成測試：82 passed，3 個真實模型測試仍為 opt-in。快取與實驗輸出留在本機，未提交。
+
+## [Task 06　YOLOv5 與 Re-ID 的 MPS 加速](spec/task06.md)
+
+**狀態：實機四組比較完成。** YOLOv5 與 Re-ID 可獨立選擇 CPU、MPS 或 CUDA。本機為 arm64 Mac、PyTorch 2.16.0、MPS built/available。
+
+| 驗收項目 | 狀態 |
+| --- | --- |
+| 裝置解析 | CPU 測試涵蓋 auto 順序、不可用裝置失敗、模組覆寫與舊 CPU 設定。 |
+| 數值與決策 | 同一 180 秒片段 CPU 與全 MPS：602 列決策不一致 0，框最大差 0.00027 px，身份成員集合相同，480 張 JPG 像素一致。固定影格 YOLO 解碼最大差 0.00153；Re-ID 最大差 1.12e-7，cosine 1.0。 |
+| 四組效能 | 快取關閉，預熱 3 次，交錯 3 輪。中位秒數 A 124.07 / B 28.98 / C 122.19 / D 27.92。D 相對 A 為 4.44 倍。實際 forward 裝置與設定相符。 |
+| Re-ID 批次 | 64 張重複裁切微基準：MPS batch 8/16/32/64 約 100/98/97/95 張每秒。端到端比較使用 batch 32。 |
+| 推薦 | 全 MPS，Re-ID batch 32。本機 `configs/models.local.json` 仍維持 CPU，另提供 `configs/models.mps.example.json`。 |
+
+量測片段為 `outputs/segment-900.mp4`，902 幀，Re-ID 12 張，圖庫 480 張，身份 2。瓶頸是 CPU 上的 YOLOv5；此片段 Re-ID 請求很少，C 相對 A 幾乎沒有端到端加速。原始輸出留在本機 `outputs/task06-bench/`。

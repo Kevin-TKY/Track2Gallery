@@ -23,6 +23,7 @@ from track2gallery.config_io import (
     validate_override_paths,
 )
 from track2gallery.decoded import DecodedFrame
+from track2gallery.device import runtime_report
 from track2gallery.models.safe_load import sha256_file
 from track2gallery.pipeline import (
     Detector,
@@ -169,13 +170,14 @@ def run_experiment(
     detector: Detector | None = None,
     encoder: Encoder | None = None,
     root: Path | None = None,
+    cli_overrides: dict[str, Any] | None = None,
 ) -> Path:
     """Create a new run directory, snapshot the config and build a gallery."""
 
     if cache_mode not in {"auto", "readonly", "off"}:
         raise ExperimentError("cache_mode must be auto, readonly or off")
     name, config, snapshot, overrides = resolve_experiment_config(
-        shared_config, experiment, root=root
+        shared_config, experiment, root=root, cli_overrides=cli_overrides
     )
     run_id = new_run_id()
     run_dir = output_root / run_id
@@ -245,6 +247,7 @@ def run_benchmark(
     detector: Detector | None = None,
     encoder: Encoder | None = None,
     root: Path | None = None,
+    cli_overrides: dict[str, Any] | None = None,
 ) -> tuple[Path, int]:
     """Run experiment files in filename order and write a comparison CSV."""
 
@@ -272,7 +275,7 @@ def run_benchmark(
         }
         try:
             name, _config, _snapshot, overrides = resolve_experiment_config(
-                shared_config, path, root=root
+                shared_config, path, root=root, cli_overrides=cli_overrides
             )
             row["experiment"] = name
             row["config_diff"] = json.dumps(overrides, sort_keys=True)
@@ -286,6 +289,7 @@ def run_benchmark(
                 detector=detector,
                 encoder=encoder,
                 root=root,
+                cli_overrides=cli_overrides,
             )
             metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
             row.update(
@@ -388,7 +392,11 @@ def _base_metadata(
         "platform": platform.platform(),
         "seed": config.seed,
         "device": config.device,
+        "detector_device": config.detector_device,
+        "reid_device": config.reid_device,
+        "reid_batch_size": config.reid_batch_size,
         "precision": config.precision,
+        "runtime": runtime_report(),
         "video_sha256": sha256_file(source) if source.is_file() else "",
         "detector_sha256": (
             sha256_file(config.detector.weights_path)

@@ -13,6 +13,7 @@ from track2gallery.detection_config import (
     DetectionConfigError,
     load_detection_config,
 )
+from track2gallery.device import DeviceError, DeviceSelection, resolve_selection
 
 
 class ConfigError(ValueError):
@@ -50,6 +51,10 @@ class PipelineConfig:
     seed: int = 0
     precision: str = "float32"
     payload: dict[str, Any] | None = None
+    devices: DeviceSelection | None = None
+    detector_device: str = "cpu"
+    reid_device: str = "cpu"
+    reid_batch_size: int = 32
 
 
 def load_pipeline_config(path: Path, root: Path | None = None) -> PipelineConfig:
@@ -93,9 +98,36 @@ def pipeline_config_from_payload(payload: dict[str, Any], root: Path) -> Pipelin
     seed = payload.get("seed", 0)
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ConfigError("seed must be an integer")
-    precision = payload.get("precision", "float32")
+    runtime = payload.get("runtime") or {}
+    if runtime and not isinstance(runtime, dict):
+        raise ConfigError("runtime must be an object")
+    precision = runtime.get("precision", payload.get("precision", "float32"))
     if not isinstance(precision, str) or not precision:
         raise ConfigError("precision must be a non-empty string")
+    global_device = runtime.get("device", payload.get("device"))
+    if global_device is not None and not isinstance(global_device, str):
+        raise ConfigError("device must be a string")
+    detection_cfg = payload.get("detection") or {}
+    detector_device = detector_cfg.get("device")
+    if detector_device is None and isinstance(detection_cfg, dict):
+        detector_device = detection_cfg.get("device")
+    reid_cfg = payload.get("reid") or {}
+    reid_device = reid_cfg.get("device") if isinstance(reid_cfg, dict) else None
+    reid_batch_size = 32
+    if isinstance(reid_cfg, dict) and "batch_size" in reid_cfg:
+        reid_batch_size = reid_cfg.get("batch_size")
+    try:
+        devices = resolve_selection(
+            global_config=None if global_device is None else str(global_device),
+            detector_config=None if detector_device is None else str(detector_device),
+            reid_config=None if reid_device is None else str(reid_device),
+            precision=str(precision),
+            reid_batch_size=int(reid_batch_size)
+            if not isinstance(reid_batch_size, bool)
+            else -1,
+        )
+    except (DeviceError, TypeError, ValueError) as exc:
+        raise ConfigError(str(exc)) from exc
     try:
         detection, notes = load_detection_config(payload.get("detection"))
     except DetectionConfigError as exc:
@@ -118,7 +150,7 @@ def pipeline_config_from_payload(payload: dict[str, Any], root: Path) -> Pipelin
         )
     return PipelineConfig(
         root=root,
-        device=str(payload.get("device", "cpu")),
+        device=devices.global_requested,
         camera_id=str(payload.get("camera_id", "")),
         detector=detector,
         reid=reid,
@@ -132,8 +164,69 @@ def pipeline_config_from_payload(payload: dict[str, Any], root: Path) -> Pipelin
         detection=detection,
         notes=tuple(notes),
         seed=seed,
-        precision=precision,
+        precision=devices.precision,
         payload=payload,
+        devices=devices,
+        detector_device=devices.detector_resolved,
+        reid_device=devices.reid_resolved,
+        reid_batch_size=devices.reid_batch_size,
+    )
+
+
+def apply_cli_devices(
+    config: PipelineConfig,
+    *,
+    global_cli: str | None = None,
+    detector_cli: str | None = None,
+    reid_cli: str | None = None,
+    reid_batch_size: int | None = None,
+) -> PipelineConfig:
+    """Re-resolve devices after CLI overrides."""
+
+    payload = dict(config.payload or {})
+    runtime = dict(payload.get("runtime") or {})
+    detector = dict(payload.get("detector") or {})
+    reid = dict(payload.get("reid") or {})
+    detection = dict(payload.get("detection") or {})
+    global_config = runtime.get("device", payload.get("device"))
+    detector_config = detector.get("device", detection.get("device"))
+    try:
+        devices = resolve_selection(
+            global_config=None if global_config is None else str(global_config),
+            detector_config=None if detector_config is None else str(detector_config),
+            reid_config=None if reid.get("device") is None else str(reid.get("device")),
+            precision=config.precision,
+            reid_batch_size=config.reid_batch_size
+            if reid_batch_size is None
+            else reid_batch_size,
+            global_cli=global_cli,
+            detector_cli=detector_cli,
+            reid_cli=reid_cli,
+        )
+    except DeviceError as exc:
+        raise ConfigError(str(exc)) from exc
+    return PipelineConfig(
+        root=config.root,
+        device=devices.global_requested,
+        camera_id=config.camera_id,
+        detector=config.detector,
+        reid=config.reid,
+        imgsz=config.imgsz,
+        confidence_threshold=config.confidence_threshold,
+        nms_iou_threshold=config.nms_iou_threshold,
+        classes=config.classes,
+        tracking=config.tracking,
+        association_threshold=config.association_threshold,
+        score_method=config.score_method,
+        detection=config.detection,
+        notes=config.notes,
+        seed=config.seed,
+        precision=devices.precision,
+        payload=payload,
+        devices=devices,
+        detector_device=devices.detector_resolved,
+        reid_device=devices.reid_resolved,
+        reid_batch_size=devices.reid_batch_size,
     )
 
 
@@ -149,6 +242,10 @@ def expand_config_payload(config: PipelineConfig) -> dict[str, Any]:
         "camera_id": config.camera_id,
         "seed": config.seed,
         "precision": config.precision,
+        "runtime": {
+            "device": config.device,
+            "precision": config.precision,
+        },
         "detector": {
             **{
                 key: value
@@ -177,6 +274,11 @@ def expand_config_payload(config: PipelineConfig) -> dict[str, Any]:
             "confidence_threshold": config.confidence_threshold,
             "nms_iou_threshold": config.nms_iou_threshold,
             "classes": list(config.classes),
+            "device": (
+                config.devices.detector_requested
+                if config.devices is not None
+                else config.device
+            ),
         },
         "reid": {
             **{
@@ -192,6 +294,10 @@ def expand_config_payload(config: PipelineConfig) -> dict[str, Any]:
             ),
             "bytes": config.reid.bytes,
             "sha256": config.reid.sha256,
+            "device": config.devices.reid_requested
+            if config.devices is not None
+            else config.device,
+            "batch_size": config.reid_batch_size,
         },
         "tracking": {
             "min_area": tracking.min_area,

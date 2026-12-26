@@ -5,9 +5,10 @@ local to a single run. The project does not assign names or link people across v
 
 **Status.** The default pipeline filters Re-ID candidates with dual NMS and
 occlusion matching. Experiment runs can snapshot the resolved config and reuse
-decoded YOLO predictions plus Re-ID embeddings. Local inference loads converted
-YOLOv5 safetensors and the Swin Re-ID checkpoint. No model weights or visitor
-footage are stored in Git.
+decoded YOLO predictions plus Re-ID embeddings. YOLOv5 and Re-ID can run on CPU,
+MPS or CUDA independently. Local inference loads converted YOLOv5 safetensors
+and the Swin Re-ID checkpoint. No model weights or visitor footage are stored
+in Git.
 
 This project is licensed under AGPL-3.0-only. See [LICENSE](LICENSE) and
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
@@ -36,6 +37,38 @@ run. Do not commit `weights/`, visitor videos or `configs/models.local.json`.
 uv run --locked track2gallery --help
 uv run --locked python -m track2gallery --version
 uv run --locked --group models track2gallery --source sample.mp4 --output output --config configs/models.local.json
+```
+
+Device selection uses the existing JSON/YAML config. A legacy top-level
+`"device": "cpu"` keeps both models on CPU. `runtime.device` is the shared
+default; `detector.device` or `detection.device` and `reid.device` override it.
+CLI flags `--device`, `--detector-device` and `--reid-device` take priority.
+`auto` tries CUDA, then MPS, then CPU. An explicit unavailable device fails
+instead of falling back.
+
+```bash
+# Keep the local CPU config unchanged
+uv run --locked --group models track2gallery --source data/sample.mp4 --output outputs/cpu \
+  --config configs/models.local.json --detector-device cpu --reid-device cpu
+
+# Full MPS
+uv run --locked --group models track2gallery --source data/sample.mp4 --output outputs/mps \
+  --config configs/models.local.json --detector-device mps --reid-device mps --reid-batch-size 32
+
+# Mixed: MPS detector, CPU Re-ID
+uv run --locked --group models track2gallery --source data/sample.mp4 --output outputs/mixed \
+  --config configs/models.local.json --detector-device mps --reid-device cpu
+```
+
+Confirm the actual forward device in `summary.json` or experiment
+`metrics.json`: `detector_forward_device` and `reid_forward_device`. A cache hit
+leaves those fields empty because no forward ran. Repeat the four-combination
+benchmark with cache disabled:
+
+```bash
+uv run --locked --group models python scripts/benchmark_devices.py \
+  --source outputs/segment-900.mp4 --config configs/models.local.json \
+  --output-root outputs/task06-bench --rounds 3 --warmup 3 --reid-batch-size 32
 ```
 
 The output directory must be missing or empty. Each kept crop is written as
@@ -119,7 +152,7 @@ uv run --locked ruff format --check src tests scripts
 Real-model checks are opt-in and stay out of default CI:
 
 ```bash
-TRACK2GALLERY_REAL_MODELS=1 uv run --locked --group models pytest -q tests/integration/test_real_models.py
+TRACK2GALLERY_REAL_MODELS=1 uv run --locked --group models pytest -q tests/integration/test_real_models.py tests/integration/test_mps.py
 ```
 
 ## Limitations
@@ -135,6 +168,11 @@ TRACK2GALLERY_REAL_MODELS=1 uv run --locked --group models pytest -q tests/integ
   one Auxiliary representative.
 - Inference caches and experiment outputs stay local under `cache/` and
   `outputs/`. A cache hit can still decode the video to rebuild Re-ID crops.
+- YOLO and Re-ID caches include the resolved device. Older caches without that
+  identifier are treated as incompatible.
+- On the measured 180-second clip, CPU YOLO dominated runtime. Re-ID MPS helped
+  the isolated encoder more than the end-to-end gallery, because only a few
+  endpoint crops were encoded.
 
 ## Model provenance
 
@@ -163,6 +201,7 @@ before public release.
 | [03](docs/spec/task03.md) | Connect video decoding, YOLOv5, Re-ID inference and gallery export in one CLI. |
 | [04](docs/spec/task04.md) | Filter Re-ID candidates with dual NMS and occlusion matching. |
 | [05](docs/spec/task05.md) | Snapshot experiment configs and reuse detector and Re-ID inference. |
+| [06](docs/spec/task06.md) | Run YOLOv5 and Re-ID on independent CPU, MPS or CUDA devices. |
 
 See the [roadmap](docs/roadmap.md) for acceptance criteria and [AGENTS.md](AGENTS.md)
 for contribution instructions. Start with [the local handoff](START_HERE.md).

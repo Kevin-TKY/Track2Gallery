@@ -10,7 +10,7 @@ from track2gallery.filtering.dual_nms import RawPrediction
 
 DECODE_VERSION = "yolov5-decoded-v1"
 SCORE_SEMANTICS = "objectness_times_class_score"
-CACHE_FORMAT_VERSION = 1
+CACHE_FORMAT_VERSION = 2
 
 
 @dataclass(frozen=True)

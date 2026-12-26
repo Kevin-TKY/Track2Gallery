@@ -156,6 +156,8 @@ class YOLOv5Detector:
         self.stride = int(self.model.stride.max().item())
         self.inference_calls = 0
         self.frames_inferred = 0
+        self.forward_device = ""
+        self.architecture = "YOLOv5x"
 
     def _infer_decoded(
         self, frame_bgr: np.ndarray
@@ -165,8 +167,10 @@ class YOLOv5Detector:
         tensor = letterboxed[:, :, ::-1].transpose(2, 0, 1)
         tensor = np.ascontiguousarray(tensor, dtype=np.float32) / 255.0
         batch = torch.from_numpy(tensor).unsqueeze(0).to(self.device)
-        with torch.no_grad():
-            prediction = self.model(batch)[0][0].detach().cpu().numpy()
+        with torch.inference_mode():
+            decoded = self.model(batch)[0]
+            self.forward_device = str(decoded.device).split(":")[0]
+            prediction = decoded[0].detach().cpu().numpy()
         self.inference_calls += 1
         self.frames_inferred += 1
         return prediction, ratio, pad
@@ -299,6 +303,8 @@ class DetectionModel:
         detect = self.model[-1]
         detect.stride = detect.stride.to(device)
         detect.anchors = detect.anchors.to(device)
+        detect.grid = [grid.to(device) for grid in detect.grid]
+        detect.anchor_grid = [grid.to(device) for grid in detect.anchor_grid]
         self.stride = detect.stride
         return self
 
@@ -560,7 +566,10 @@ class Detect:
                         .permute(0, 1, 3, 4, 2)
                         .contiguous()
                     )
-                    if self.grid[i].shape[2:4] != x[i].shape[2:4]:
+                    if (
+                        self.grid[i].shape[2:4] != x[i].shape[2:4]
+                        or self.grid[i].device != x[i].device
+                    ):
                         self.grid[i], self.anchor_grid[i] = self._make_grid(nx, ny, i)
                     xy, wh, conf = x[i].sigmoid().split((2, 2, self.nc + 1), 4)
                     xy = (xy * 2 + self.grid[i]) * self.stride[i]

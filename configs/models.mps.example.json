@@ -1,0 +1,116 @@
+{
+  "device": "mps",
+  "runtime": {
+    "device": "mps",
+    "precision": "float32"
+  },
+  "camera_id": "",
+  "detector": {
+    "role": "person_detector",
+    "weights_path": "weights/detector/yolov5x.safetensors",
+    "config_path": "weights/detector/yolov5x.yaml",
+    "bytes": 347425236,
+    "sha256": "42d93bb6628b5aa40d06d336197e98478caaffe73cb59c0d579d854dda7c8337",
+    "original_weights_path": "weights/detector/yolov5x.pt",
+    "original_bytes": 174114333,
+    "original_sha256": "9f27a794fa0308e2606f90565164571d6f0a0ba18a3ce2e5e5d323b71c157859",
+    "architecture": "YOLOv5x",
+    "upstream": "https://github.com/ultralytics/yolov5",
+    "upstream_release": "v7.0",
+    "acquisition": "user-confirmed",
+    "upstream_reference_dataset": "COCO",
+    "license_current_upstream": "AGPL-3.0",
+    "license_at_v7_release": "GPL-3.0",
+    "classes": [
+      0
+    ],
+    "device": "mps",
+    "imgsz": 640,
+    "confidence_threshold": 0.5,
+    "nms_iou_threshold": 0.95,
+    "color_order": "RGB after BGR decode",
+    "preprocessing": "letterbox to 640 with stride padding, scale to 0-1",
+    "file_verification": "sha256_matched_official_v7_and_converted_safetensors",
+    "model_load": "safetensors_cpu_verified",
+    "local_use": "authorized",
+    "redistribution": "pending verification before public release"
+  },
+  "reid": {
+    "role": "appearance_encoder",
+    "weights_path": "weights/reid/net_last.pth",
+    "config_path": "weights/reid/opts.yaml",
+    "bytes": 350757299,
+    "sha256": "9b84cf50d7b7e2ace6e49a6ce3970c0b76f0a519a88e574636e08c84c651f03b",
+    "architecture": "ft_net_swin / swin_base_patch4_window7_224",
+    "device": "mps",
+    "batch_size": 32,
+    "upstream": "https://github.com/layumi/Person_reID_baseline_pytorch",
+    "upstream_revision": null,
+    "license": "MIT",
+    "training_provenance": "user-confirmed, self-trained using Layumi's Person Re-ID framework",
+    "recovered_data_dir": "../Market/pytorch",
+    "recovered_nclasses": 751,
+    "recovered_dg": true,
+    "initialization": "timm swin_base_patch4_window7_224 pretrained=True",
+    "initialization_revision": null,
+    "training_log": null,
+    "checkpoint_selection": "net_last.pth",
+    "input_size": [
+      224,
+      224
+    ],
+    "color_order": "RGB",
+    "interpolation": "bicubic",
+    "normalize_mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "normalize_std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "feature_layer": "classifier bottleneck after removing the class head",
+    "feature_dim": 512,
+    "l2_normalize": true,
+    "score": "dot product of L2-normalized features; higher is more similar",
+    "legacy_threshold": 0.58,
+    "file_verification": "sha256_matched_local_copy",
+    "model_load": "cpu_weights_only_verified",
+    "local_use": "authorized",
+    "redistribution": "pending verification before public release"
+  },
+  "association": {
+    "score_method": "cosine_from_l2_normalized_dot",
+    "threshold": 0.58,
+    "compare": "previous identity tail versus new tracklet head"
+  },
+  "detection": {
+    "mode": "dual_nms",
+    "primary": {
+      "confidence_threshold": 0.75,
+      "nms_iou_threshold": 0.45,
+      "min_height_ratio": 0.15,
+      "border_margin_ratio": 0.05
+    },
+    "auxiliary": {
+      "confidence_threshold": 0.25,
+      "nms_iou_threshold": 0.9,
+      "duplicate_merging": {
+        "enabled": true,
+        "threshold": 0.85,
+        "method": "confidence_weighted_mean"
+      },
+      "overlap_filtering": {
+        "threshold": 0.25,
+        "asymmetric_threshold_high": 0.4,
+        "asymmetric_threshold_low": 0.2
+      }
+    },
+    "position_matching": {
+      "iou_threshold": 0.8,
+      "use_raw_prediction_id": true
+    }
+  }
+}
