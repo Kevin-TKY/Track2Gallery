@@ -36,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         config = load_pipeline_config(args.config, root=Path.cwd())
+        for note in config.notes:
+            print(note, file=sys.stderr)
         GalleryBuilder(config).run(args.source, args.output)
     except (ConfigError, PipelineError, OSError, ValueError) as exc:
         print(str(exc), file=sys.stderr)

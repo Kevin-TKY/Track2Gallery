@@ -74,6 +74,37 @@ def build_tracklets(
         if survivors:
             surviving[frame_index] = survivors
 
+    return track_detections_from_frames(surviving, settings, rejected)
+
+
+def track_detections(
+    detections: Sequence[Detection],
+    config: TrackingConfig | None = None,
+) -> TrackingResult:
+    """Connect already filtered detections into short tracklets.
+
+    This path does not apply area, aspect-ratio, duplicate or overlap filters.
+    """
+
+    settings = TrackingConfig() if config is None else config
+    if not isinstance(settings, TrackingConfig):
+        raise ValueError("config must be a TrackingConfig")
+    items = _validate_detections(detections)
+    if not items:
+        return TrackingResult(tracklets=[], rejected={})
+    by_frame: dict[int, list[Detection]] = defaultdict(list)
+    for detection in items:
+        by_frame[detection.frame_index].append(detection)
+    return track_detections_from_frames(by_frame, settings, {})
+
+
+def track_detections_from_frames(
+    surviving: dict[int, list[Detection]],
+    settings: TrackingConfig,
+    rejected: dict[int, str],
+) -> TrackingResult:
+    """Shared centroid tracker used by both legacy and dual-NMS flows."""
+
     tracklets: list[Tracklet] = []
     next_id = 1
     for frame_index in sorted(surviving):

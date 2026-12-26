@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -28,11 +29,25 @@ CSV_COLUMNS = [
     "crop_x2",
     "crop_y2",
     "confidence",
+    "raw_prediction_id",
     "tracklet_id",
     "identity_id",
     "image_path",
     "rejection_reason",
+    "overlap_match",
+    "overlap_group",
+    "overlap_iou",
 ]
+
+
+@dataclass(frozen=True)
+class DetectionTrace:
+    """Optional dual-NMS provenance for one Primary candidate."""
+
+    raw_prediction_id: int | None = None
+    overlap_match: str = ""
+    overlap_group: str = ""
+    overlap_iou: float | None = None
 
 
 def crop_bounds(
@@ -59,6 +74,7 @@ def write_gallery(
     tracking: TrackingResult,
     association: AssociationResult,
     summary: dict,
+    traces: dict[int, DetectionTrace] | None = None,
 ) -> None:
     """Export one JPEG per kept detection and write metadata files."""
 
@@ -84,9 +100,11 @@ def write_gallery(
                 identity_of[detection.detection_id] = identity.label
 
     rows: list[dict[str, object]] = []
+    trace_map = traces or {}
     for detection in sorted(detections, key=lambda item: item.detection_id):
         timestamp_ms, time_source = timestamps[detection.frame_index]
         reason = tracking.rejected.get(detection.detection_id, "")
+        trace = trace_map.get(detection.detection_id, DetectionTrace())
         image_path = ""
         crop = ("", "", "", "")
         tracklet_id = tracklet_of.get(detection.detection_id, "")
@@ -123,10 +141,16 @@ def write_gallery(
                 "crop_x2": crop[2],
                 "crop_y2": crop[3],
                 "confidence": detection.confidence,
+                "raw_prediction_id": (
+                    "" if trace.raw_prediction_id is None else trace.raw_prediction_id
+                ),
                 "tracklet_id": tracklet_id,
                 "identity_id": identity_id,
                 "image_path": image_path,
                 "rejection_reason": reason,
+                "overlap_match": trace.overlap_match,
+                "overlap_group": trace.overlap_group,
+                "overlap_iou": "" if trace.overlap_iou is None else trace.overlap_iou,
             }
         )
 

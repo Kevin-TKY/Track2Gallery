@@ -1,5 +1,5 @@
 """Short-term person tracking."""
 
-from track2gallery.tracking.centroid import build_tracklets
+from track2gallery.tracking.centroid import build_tracklets, track_detections
 
-__all__ = ["build_tracklets"]
+__all__ = ["build_tracklets", "track_detections"]

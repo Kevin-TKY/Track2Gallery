@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from track2gallery.filtering.dual_nms import RawPrediction
 from track2gallery.models.safe_load import (
     ModelLoadError,
     load_safetensors_checkpoint,
@@ -58,6 +59,20 @@ def letterbox(
     return image, ratio, (pad_w, pad_h)
 
 
+def scale_boxes_unclipped(
+    boxes: np.ndarray,
+    ratio: float,
+    pad: tuple[float, float],
+) -> np.ndarray:
+    """Map letterboxed xyxy boxes back to the source image without clipping."""
+
+    scaled = boxes.copy()
+    scaled[:, [0, 2]] -= pad[0]
+    scaled[:, [1, 3]] -= pad[1]
+    scaled[:, :4] /= ratio
+    return scaled
+
+
 def scale_boxes(
     boxes: np.ndarray,
     ratio: float,
@@ -66,10 +81,7 @@ def scale_boxes(
 ) -> np.ndarray:
     """Map letterboxed xyxy boxes back to the source image and clip them."""
 
-    scaled = boxes.copy()
-    scaled[:, [0, 2]] -= pad[0]
-    scaled[:, [1, 3]] -= pad[1]
-    scaled[:, :4] /= ratio
+    scaled = scale_boxes_unclipped(boxes, ratio, pad)
     height, width = original_shape
     scaled[:, [0, 2]] = scaled[:, [0, 2]].clip(0, width)
     scaled[:, [1, 3]] = scaled[:, [1, 3]].clip(0, height)
@@ -141,21 +153,52 @@ class YOLOv5Detector:
         self.model.to(self.device)
         self.model.eval()
         self.stride = int(self.model.stride.max().item())
+        self.inference_calls = 0
 
-    def detect(
-        self, frame_bgr: np.ndarray, frame_index: int
-    ) -> list[tuple[BoundingBox, float]]:
-        del frame_index
+    def _infer_decoded(
+        self, frame_bgr: np.ndarray
+    ) -> tuple[np.ndarray, float, tuple[float, float]]:
         torch = self._torch
-        import cv2
-
-        rgb_ready = frame_bgr
-        letterboxed, ratio, pad = letterbox(rgb_ready, self.imgsz, stride=self.stride)
+        letterboxed, ratio, pad = letterbox(frame_bgr, self.imgsz, stride=self.stride)
         tensor = letterboxed[:, :, ::-1].transpose(2, 0, 1)
         tensor = np.ascontiguousarray(tensor, dtype=np.float32) / 255.0
         batch = torch.from_numpy(tensor).unsqueeze(0).to(self.device)
         with torch.no_grad():
             prediction = self.model(batch)[0][0].detach().cpu().numpy()
+        self.inference_calls += 1
+        return prediction, ratio, pad
+
+    def predict_raw(self, frame_bgr: np.ndarray, frame_index: int) -> list[RawPrediction]:
+        """Return decoded person boxes before confidence filtering or NMS."""
+
+        del frame_index
+        prediction, ratio, pad = self._infer_decoded(frame_bgr)
+        if prediction.size == 0:
+            return []
+        obj = prediction[:, 4]
+        class_scores = prediction[:, 5:]
+        class_ids = class_scores.argmax(axis=1)
+        # YOLOv5 decoded output stores objectness and class scores separately.
+        scores = obj * class_scores[np.arange(len(prediction)), class_ids]
+        selected = np.ones(len(prediction), dtype=bool)
+        if self.classes:
+            selected &= np.isin(class_ids, np.array(self.classes))
+        raw_ids = np.nonzero(selected)[0]
+        if raw_ids.size == 0:
+            return []
+        boxes = _xywh_to_xyxy(prediction[raw_ids][:, :4])
+        boxes = scale_boxes_unclipped(boxes, ratio, pad)
+        results: list[RawPrediction] = []
+        for raw_id, box, score in zip(raw_ids, boxes, scores[raw_ids], strict=True):
+            x1, y1, x2, y2 = (float(v) for v in box)
+            results.append(RawPrediction(int(raw_id), x1, y1, x2, y2, float(score)))
+        return results
+
+    def detect(
+        self, frame_bgr: np.ndarray, frame_index: int
+    ) -> list[tuple[BoundingBox, float]]:
+        del frame_index
+        prediction, ratio, pad = self._infer_decoded(frame_bgr)
         if prediction.size == 0:
             return []
         obj = prediction[:, 4]
@@ -185,7 +228,6 @@ class YOLOv5Detector:
             if x2 <= x1 or y2 <= y1:
                 continue
             results.append((BoundingBox(x1, y1, x2, y2), float(score)))
-        del cv2
         return results
 
 

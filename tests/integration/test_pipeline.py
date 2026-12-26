@@ -39,6 +39,7 @@ def _config(tmp_path: Path) -> Path:
             "threshold": 0.58,
             "score_method": "cosine_from_l2_normalized_dot",
         },
+        "detection": {"mode": "legacy"},
     }
     path = tmp_path / "config.json"
     path.write_text(json.dumps(payload), encoding="utf-8")

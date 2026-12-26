@@ -8,6 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from track2gallery.config import TrackingConfig
+from track2gallery.detection_config import (
+    DetectionConfig,
+    DetectionConfigError,
+    load_detection_config,
+)
 
 
 class ConfigError(ValueError):
@@ -40,6 +45,8 @@ class PipelineConfig:
     tracking: TrackingConfig
     association_threshold: float
     score_method: str
+    detection: DetectionConfig
+    notes: tuple[str, ...]
 
 
 def load_pipeline_config(path: Path, root: Path | None = None) -> PipelineConfig:
@@ -72,6 +79,26 @@ def load_pipeline_config(path: Path, root: Path | None = None) -> PipelineConfig
     classes = detector_cfg.get("classes", [0])
     if not isinstance(classes, list) or not all(isinstance(item, int) for item in classes):
         raise ConfigError("detector.classes must be a list of integers")
+    try:
+        detection, notes = load_detection_config(payload.get("detection"))
+    except DetectionConfigError as exc:
+        raise ConfigError(str(exc)) from exc
+    if (
+        detection.mode == "dual_nms"
+        and ("confidence_threshold" in detector_cfg or "nms_iou_threshold" in detector_cfg)
+        and "detection" not in payload
+    ):
+        notes.append(
+            "legacy detector.confidence_threshold and detector.nms_iou_threshold "
+            "are ignored by the dual-NMS flow"
+        )
+    elif detection.mode == "dual_nms" and (
+        "confidence_threshold" in detector_cfg or "nms_iou_threshold" in detector_cfg
+    ):
+        notes.append(
+            "legacy detector.confidence_threshold and detector.nms_iou_threshold "
+            "apply only when detection.mode is 'legacy'"
+        )
     return PipelineConfig(
         root=base,
         device=str(payload.get("device", "cpu")),
@@ -85,6 +112,8 @@ def load_pipeline_config(path: Path, root: Path | None = None) -> PipelineConfig
         tracking=tracking,
         association_threshold=float(threshold),
         score_method=score_method,
+        detection=detection,
+        notes=tuple(notes),
     )
 
 

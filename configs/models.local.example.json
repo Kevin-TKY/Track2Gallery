@@ -65,5 +65,32 @@
     "score_method": "cosine_from_l2_normalized_dot",
     "threshold": 0.58,
     "compare": "previous identity tail versus new tracklet head"
+  },
+  "detection": {
+    "mode": "dual_nms",
+    "primary": {
+      "confidence_threshold": 0.75,
+      "nms_iou_threshold": 0.45,
+      "min_height_ratio": 0.15,
+      "border_margin_ratio": 0.05
+    },
+    "auxiliary": {
+      "confidence_threshold": 0.25,
+      "nms_iou_threshold": 0.90,
+      "duplicate_merging": {
+        "enabled": true,
+        "threshold": 0.85,
+        "method": "confidence_weighted_mean"
+      },
+      "overlap_filtering": {
+        "threshold": 0.25,
+        "asymmetric_threshold_high": 0.40,
+        "asymmetric_threshold_low": 0.20
+      }
+    },
+    "position_matching": {
+      "iou_threshold": 0.80,
+      "use_raw_prediction_id": true
+    }
   }
 }
