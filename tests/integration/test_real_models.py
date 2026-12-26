@@ -57,3 +57,28 @@ def test_original_yolov5_checkpoint_is_not_loaded_unsafely() -> None:
     )
     with pytest.raises(ModelLoadError, match="weights_only"):
         load_tensor_checkpoint(weights)
+
+
+def test_converted_yolov5_safetensors_loads_and_runs() -> None:
+    pytest.importorskip("torch")
+    pytest.importorskip("safetensors")
+    from track2gallery.models.yolov5 import YOLOv5Detector
+
+    weights = ROOT / "weights" / "detector" / "yolov5x.safetensors"
+    config = ROOT / "weights" / "detector" / "yolov5x.yaml"
+    if not weights.is_file():
+        pytest.skip("converted detector weights are not present")
+    detector = YOLOv5Detector(
+        weights,
+        config,
+        expected_bytes=347425236,
+        expected_sha256="42d93bb6628b5aa40d06d336197e98478caaffe73cb59c0d579d854dda7c8337",
+        device="cpu",
+    )
+    frame = np.zeros((300, 800, 3), dtype=np.uint8)
+    frame[20:260, 100:200] = (40, 80, 160)
+    detections = detector.detect(frame, 0)
+    assert isinstance(detections, list)
+    for box, confidence in detections:
+        assert 0.0 <= confidence <= 1.0
+        assert box.x2 > box.x1 and box.y2 > box.y1

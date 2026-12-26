@@ -3,6 +3,7 @@ name = "track2gallery"
 version = "0.1.0.dev0"
 description = "Build per-person image galleries from a single video."
 readme = "README.md"
+license = "AGPL-3.0-only"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.4.6",
@@ -24,6 +25,7 @@ where = ["src"]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
 models = [
     "pyyaml>=6.0.5",
+    "safetensors>=0.8.0",
     "timm>=1.0.32",
     "torch>=2.16.0",
     "torchvision>=0.29.2",

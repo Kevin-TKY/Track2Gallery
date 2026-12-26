@@ -8,7 +8,12 @@ from typing import Any
 
 import numpy as np
 
-from track2gallery.models.safe_load import ModelLoadError, load_tensor_checkpoint, verify_file
+from track2gallery.models.safe_load import (
+    ModelLoadError,
+    load_safetensors_checkpoint,
+    load_tensor_checkpoint,
+    verify_file,
+)
 from track2gallery.structures import BoundingBox
 
 
@@ -115,7 +120,10 @@ class YOLOv5Detector:
     ) -> None:
         verify_file(weights_path, expected_bytes, expected_sha256)
         torch, nn = _require_torch()
-        payload = load_tensor_checkpoint(weights_path)
+        if weights_path.suffix == ".safetensors":
+            payload = load_safetensors_checkpoint(weights_path)
+        else:
+            payload = load_tensor_checkpoint(weights_path)
         state = _extract_state_dict(payload)
         self._torch = torch
         self.device = torch.device(device)
@@ -371,7 +379,7 @@ class Conv:
                 super().__init__()
                 padding = k // 2 if p is None else p
                 self.conv = nn.Conv2d(c1, c2, k, s, padding, groups=g, bias=False)
-                self.bn = nn.BatchNorm2d(c2)
+                self.bn = nn.BatchNorm2d(c2, eps=1e-3, momentum=0.03)
                 self.act = nn.SiLU()
 
             def forward(self, x: Any) -> Any:

@@ -1133,6 +1133,7 @@ dev = [
 ]
 models = [
     { name = "pyyaml" },
+    { name = "safetensors" },
     { name = "timm" },
     { name = "torch" },
     { name = "torchvision" },
@@ -1152,6 +1153,7 @@ dev = [
 ]
 models = [
     { name = "pyyaml", specifier = ">=6.0.5" },
+    { name = "safetensors", specifier = ">=0.8.0" },
     { name = "timm", specifier = ">=1.0.32" },
     { name = "torch", specifier = ">=2.16.0" },
     { name = "torchvision", specifier = ">=0.29.2" },

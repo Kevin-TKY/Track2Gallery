@@ -118,7 +118,8 @@ with an empty sequential module (line 352). The expected embedding size is
 
 | Role | Local path | Bytes | SHA-256 | Evidence |
 | --- | --- | ---: | --- | --- |
-| Person detector | `weights/detector/yolov5x.pt` | 174114333 | `9f27a794fa0308e2606f90565164571d6f0a0ba18a3ce2e5e5d323b71c157859` | `_2_0_person_detect.py` default weights |
+| Person detector original | `weights/detector/yolov5x.pt` | 174114333 | `9f27a794fa0308e2606f90565164571d6f0a0ba18a3ce2e5e5d323b71c157859` | `_2_0_person_detect.py` default weights |
+| Person detector converted | `weights/detector/yolov5x.safetensors` | 347425236 | `42d93bb6628b5aa40d06d336197e98478caaffe73cb59c0d579d854dda7c8337` | authorized one-time conversion |
 | Detector config | `weights/detector/yolov5x.yaml` | 1469 | `80ccdd8f233f4966047259f2a568428fcc0a83b5013210f0e8e6490d5ad124e8` | `--data` default |
 | Re-ID encoder | `weights/reid/net_last.pth` | 350757299 | `9b84cf50d7b7e2ace6e49a6ce3970c0b76f0a519a88e574636e08c84c651f03b` | `step3()` `which_epoch='last'` |
 | Re-ID config | `weights/reid/opts.yaml` | 641 | `51b36fe8fc99e95f43a706390c9307bde8af8669f1e8dedc24590af380049ee5` | loaded by `test()` |
@@ -134,10 +135,11 @@ vendored YOLOv5 tree, Re-ID training scripts, datasets and visitor images.
 | Level | Status | Notes |
 | --- | --- | --- |
 | File copy | verified | Size and SHA-256 match the legacy sources |
-| Model load | partial | Re-ID `net_last.pth` loads with `weights_only=True`; CPU dummy and crop encodings are finite 512-d unit vectors. `yolov5x.pt` is a pickled module and is refused until a trusted state-dict conversion exists |
+| Model load | verified | Re-ID loads with `weights_only=True`. Converted YOLOv5 safetensors load without pickle. Original `yolov5x.pt` remains refused by the production loader |
+| Detector numerical parity | verified | Reconstructed YOLOv5x output matched the unpickled legacy model with max abs diff `0.0` on a 640x640 CPU tensor |
 | Synthetic integration | verified | Injected detector and encoder produced 13 CSV rows, 3 tracklets, 2 identities and 8 JPEGs |
-| Real video | pending | No authorized test video was present in the new repository or the default legacy location |
-| Legacy decision parity | pending | Requires a converted detector checkpoint and an authorized video |
+| Real video | pending | No authorized visitor test video was present |
+| Legacy decision parity | pending | Needs an authorized video and legacy reference outputs |
 
 No statement is made that these weights may be redistributed.
 
@@ -145,13 +147,16 @@ No statement is made that these weights may be redistributed.
 
 1. Place the detector and Re-ID files at the relative paths above.
 2. Confirm SHA-256 values before loading.
-3. Keep using CPU-safe loaders that do not execute untrusted pickle payloads
-   when a restricted loader cannot read the checkpoint; record that gap
-   instead of disabling the restriction.
-4. Convert `yolov5x.pt` in a trusted environment to a tensor state dict whose
-   keys match the reconstructed YOLOv5x graph, then point `detector.weights_path`
-   at that converted file and update the recorded hash.
-5. Task 03 must run without the legacy project path.
+3. Keep the original `yolov5x.pt` unchanged. Production loading uses
+   `weights/detector/yolov5x.safetensors` and does not import the legacy project.
+4. The authorized conversion loaded the verified local checkpoint once with
+   `torch.load(..., weights_only=False)`, imported legacy YOLOv5 classes only
+   for that conversion, selected `ckpt["model"]` because `ema` was absent,
+   saved the unfused FP32 `state_dict()` as safetensors, and left the original
+   file hash unchanged.
+5. Confirm the converted SHA-256
+   `42d93bb6628b5aa40d06d336197e98478caaffe73cb59c0d579d854dda7c8337`.
+6. Task 03 must run without the legacy project path.
 
 ## Intentional differences from the legacy tracker
 

@@ -3,10 +3,12 @@
 Turn one video into a folder of cropped images for each estimated person. A person ID is
 local to a single run. The project does not assign names or link people across videos.
 
-**Status.** Synthetic gallery export is implemented. Local YOLOv5 and Swin Re-ID weights
-can be referenced from a machine-local config. The original YOLOv5 checkpoint still
-requires a trusted conversion to a tensor state dict before real detection can run.
-No model weights or visitor footage are stored in Git.
+**Status.** Synthetic gallery export is implemented. Local inference loads converted
+YOLOv5 safetensors and the Swin Re-ID checkpoint. No model weights or visitor footage
+are stored in Git.
+
+This project is licensed under AGPL-3.0-only. See [LICENSE](LICENSE) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Installation
 
@@ -71,9 +73,8 @@ TRACK2GALLERY_REAL_MODELS=1 uv run --locked --group models pytest -q tests/integ
 
 ## Limitations
 
-- The copied `yolov5x.pt` file is a pickled Ultralytics module. Track2Gallery refuses
-  `weights_only=False`. Convert it to a tensor state dict in a trusted environment
-  before enabling real detection.
+- Production detection loads `weights/detector/yolov5x.safetensors`. The original
+  pickled `yolov5x.pt` is kept locally and is refused by the runtime loader.
 - The Swin Re-ID checkpoint loads as a tensor state dict and can run on CPU.
 - No authorized visitor video was available for a real end-to-end smoke test.
 - Venue-specific legacy masks, 5 FPS assumptions and the 499-image cap are not used.
@@ -82,9 +83,8 @@ TRACK2GALLERY_REAL_MODELS=1 uv run --locked --group models pytest -q tests/integ
 
 The intended first integrations are [YOLOv5](https://github.com/ultralytics/yolov5)
 and [Layumi's Person Re-ID baseline](https://github.com/layumi/Person_reID_baseline_pytorch).
-See [docs/legacy_import_report.md](docs/legacy_import_report.md) for hashes, preprocessing
-and the remaining load gap. Redistribution rights for the local checkpoints are unverified.
-The distribution license for this repository is pending review.
+See [docs/legacy_import_report.md](docs/legacy_import_report.md) for hashes, conversion
+and preprocessing. Redistribution rights for the local checkpoints are unverified.
 
 ## Development plan
 

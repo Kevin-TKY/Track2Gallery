@@ -54,3 +54,22 @@ def load_tensor_checkpoint(path: Path) -> object:
             "Convert the checkpoint to a tensor state dict in a trusted environment "
             "instead of disabling the loader restriction."
         ) from exc
+
+
+def load_safetensors_checkpoint(path: Path) -> dict[str, object]:
+    """Load a tensor state dict from a safetensors file."""
+
+    try:
+        from safetensors.torch import load_file
+    except ImportError as exc:
+        raise ModelLoadError(
+            "safetensors is required to load converted detector weights. "
+            "Install the models dependency group."
+        ) from exc
+    try:
+        payload = load_file(str(path), device="cpu")
+    except Exception as exc:
+        raise ModelLoadError(f"{path} cannot be loaded as safetensors") from exc
+    if not payload:
+        raise ModelLoadError(f"{path} does not contain any tensors")
+    return payload
