@@ -11,7 +11,7 @@
 | 起始 | chore: initialize Track2Gallery and define implementation tasks | 套件安裝、CLI 版本與說明、Ruff、pytest | 完成：`86a94fa` |
 | [01](spec/task01.md) | feat: document legacy assets and build filtered tracklets | 盤點來源與權重、13 框形成 3 條軌跡 | 合成驗收通過：42 tests；固定案例 3 軌跡 / 8 保留 / 5 排除。權重 SHA-256 已核對。模型載入與真實影片待 Task 03 |
 | [02](spec/task02.md) | feat: associate tracklets using temporal and appearance constraints | 6 條軌跡形成 4 個身份，時間衝突不配對 | 合成驗收通過：固定案例 4 身份；Task 01 串接為 2 身份、5+3 框。舊版分數為 L2 特徵點積，門檻 0.58 且須嚴格大於 |
-| [03](spec/task03.md) | feat: integrate video inference and export traceable galleries | 合成短片 2 人、8 張圖，另列真實權重與影片實測 | 待執行 |
+| [03](spec/task03.md) | feat: integrate video inference and export traceable galleries | 合成短片 2 人、8 張圖，另列真實權重與影片實測 | 合成驗收通過，待實測：CLI 合成短片 13 列 / 3 軌跡 / 2 身份 / 8 張圖。Re-ID 已用 weights_only 載入。YOLOv5 原始檔需轉換後才能真實偵測。無授權測試影片 |
 
 ## 舊版資料怎麼用
 

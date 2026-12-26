@@ -3,33 +3,88 @@
 Turn one video into a folder of cropped images for each estimated person. A person ID is
 local to a single run. The project does not assign names or link people across videos.
 
-**Status — development scaffold.** The package installs and the CLI supports help and
-version inspection. Video processing is planned. No model weights or visitor footage
-are included.
+**Status.** Synthetic gallery export is implemented. Local YOLOv5 and Swin Re-ID weights
+can be referenced from a machine-local config. The original YOLOv5 checkpoint still
+requires a trusted conversion to a tensor state dict before real detection can run.
+No model weights or visitor footage are stored in Git.
 
-## Development
+## Installation
 
 Use Python 3.12 and uv from the repository root.
 
 ```bash
 uv sync --locked
+```
+
+Real model inference also needs the optional models group:
+
+```bash
+uv sync --locked --group models
+```
+
+Copy `configs/models.local.example.json` to `configs/models.local.json` and point the
+relative weight paths at files under `weights/`. Verify SHA-256 values before the first
+run. Do not commit `weights/`, visitor videos or `configs/models.local.json`.
+
+## Usage
+
+```bash
 uv run --locked track2gallery --help
 uv run --locked python -m track2gallery --version
+uv run --locked --group models track2gallery --source sample.mp4 --output output --config configs/models.local.json
+```
+
+The output directory must be missing or empty. Each kept crop is written as
+`output/0001/frame_00000012.jpg`. Metadata lives under `output/metadata/`:
+
+- `detections.csv` — every raw box, rejection reason, identity and relative image path
+- `tracklets.json` — short-term track membership
+- `identities.json` — identity membership and greedy linking decisions
+- `summary.json` — counts, threshold and local weight filenames
+
+A valid video with no accepted people still writes empty metadata and exits 0.
+
+## Behavior
+
+A detector supplies person boxes. Quality filters and centroid tracking produce
+tracklets. Association reconnects a tracklet to an earlier identity when the time
+intervals do not overlap and the appearance score is strictly above the configured
+threshold. Scores are cosine similarities of L2-normalized Re-ID vectors; higher is
+more similar.
+
+Identity IDs are local to one video. Frame indices are zero-based source frames.
+Timestamps are milliseconds from the first decoded frame.
+
+## Development
+
+```bash
 uv run --locked pytest -q tests
 uv run --locked ruff check src tests scripts
 uv run --locked ruff format --check src tests scripts
 ```
 
-## Planned behavior
+Real-model checks are opt-in and stay out of default CI:
 
-A detector supplies person boxes. Quality filters and short-term tracking produce
-tracklets. The association step can reconnect a tracklet to an earlier identity using
-appearance similarity, provided the two time intervals do not overlap.
+```bash
+TRACK2GALLERY_REAL_MODELS=1 uv run --locked --group models pytest -q tests/integration/test_real_models.py
+```
 
-For example, if a visitor disappears and returns, both accepted crops could be written
-to `output/0001/frame_00000012.jpg` and `output/0001/frame_00000097.jpg`. A second
-visitor receives a different folder. Retain frame indices and linking decisions in metadata
-so an incorrect match can be traced back to its source.
+## Limitations
+
+- The copied `yolov5x.pt` file is a pickled Ultralytics module. Track2Gallery refuses
+  `weights_only=False`. Convert it to a tensor state dict in a trusted environment
+  before enabling real detection.
+- The Swin Re-ID checkpoint loads as a tensor state dict and can run on CPU.
+- No authorized visitor video was available for a real end-to-end smoke test.
+- Venue-specific legacy masks, 5 FPS assumptions and the 499-image cap are not used.
+
+## Model provenance
+
+The intended first integrations are [YOLOv5](https://github.com/ultralytics/yolov5)
+and [Layumi's Person Re-ID baseline](https://github.com/layumi/Person_reID_baseline_pytorch).
+See [docs/legacy_import_report.md](docs/legacy_import_report.md) for hashes, preprocessing
+and the remaining load gap. Redistribution rights for the local checkpoints are unverified.
+The distribution license for this repository is pending review.
 
 ## Development plan
 
@@ -41,11 +96,3 @@ so an incorrect match can be traced back to its source.
 
 See the [roadmap](docs/roadmap.md) for acceptance criteria and [AGENTS.md](AGENTS.md)
 for contribution instructions. Start with [the local handoff](START_HERE.md).
-
-## Model provenance
-
-The intended first integrations are [YOLOv5](https://github.com/ultralytics/yolov5)
-and [Layumi's Person Re-ID baseline](https://github.com/layumi/Person_reID_baseline_pytorch).
-Before distributing any model or third-party source, document the exact revision, terms,
-training provenance, preprocessing and checksum. Keep private footage and weights local.
-The distribution license for this new repository is pending review.

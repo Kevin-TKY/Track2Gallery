@@ -134,9 +134,10 @@ vendored YOLOv5 tree, Re-ID training scripts, datasets and visitor images.
 | Level | Status | Notes |
 | --- | --- | --- |
 | File copy | verified | Size and SHA-256 match the legacy sources |
-| Model load | unverified | Task 01 environment has no reviewed PyTorch/timm stack; legacy loaders use unrestricted pickle |
+| Model load | partial | Re-ID `net_last.pth` loads with `weights_only=True`; CPU dummy and crop encodings are finite 512-d unit vectors. `yolov5x.pt` is a pickled module and is refused until a trusted state-dict conversion exists |
+| Synthetic integration | verified | Injected detector and encoder produced 13 CSV rows, 3 tracklets, 2 identities and 8 JPEGs |
 | Real video | pending | No authorized test video was present in the new repository or the default legacy location |
-| Legacy decision parity | pending | Requires Task 03 inference |
+| Legacy decision parity | pending | Requires a converted detector checkpoint and an authorized video |
 
 No statement is made that these weights may be redistributed.
 
@@ -147,7 +148,10 @@ No statement is made that these weights may be redistributed.
 3. Keep using CPU-safe loaders that do not execute untrusted pickle payloads
    when a restricted loader cannot read the checkpoint; record that gap
    instead of disabling the restriction.
-4. Task 03 must run without the legacy project path.
+4. Convert `yolov5x.pt` in a trusted environment to a tensor state dict whose
+   keys match the reconstructed YOLOv5x graph, then point `detector.weights_path`
+   at that converted file and update the recorded hash.
+5. Task 03 must run without the legacy project path.
 
 ## Intentional differences from the legacy tracker
 

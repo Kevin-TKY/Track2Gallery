@@ -1,4 +1,6 @@
 {
+  "device": "cpu",
+  "camera_id": "",
   "detector": {
     "role": "person_detector",
     "weights_path": "weights/detector/yolov5x.pt",
@@ -16,7 +18,8 @@
     "color_order": "RGB after BGR decode",
     "preprocessing": "letterbox to 640 with stride padding, scale to 0-1",
     "file_verification": "sha256_matched_local_copy",
-    "model_load": "unverified",
+    "model_load": "blocked_until_state_dict_conversion",
+    "converted_weights_path": null,
     "redistribution": "not authorized by available evidence"
   },
   "reid": {
@@ -41,7 +44,7 @@
     "score": "dot product of L2-normalized features; higher is more similar",
     "legacy_threshold": 0.58,
     "file_verification": "sha256_matched_local_copy",
-    "model_load": "unverified",
+    "model_load": "cpu_weights_only_verified",
     "redistribution": "not authorized by available evidence"
   },
   "association": {
