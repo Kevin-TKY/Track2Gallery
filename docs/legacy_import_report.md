@@ -35,8 +35,26 @@ detector. `yolov5s.pt` is present in the legacy root but is not the default
 weight on the person-detection path.
 
 Vendored YOLOv5 sources carry AGPL-3.0 headers and a v6.0-style `yolov5x.yaml`.
-The exact upstream git revision is unknown. Checkpoint training data, fine-tune
-history and redistribution rights are unknown.
+The exact vendored git revision is unverified.
+
+### Detector provenance
+
+| Field | Record |
+| --- | --- |
+| Acquisition | user-confirmed: original pretrained checkpoint downloaded and retained by the project developer |
+| Upstream | [ultralytics/yolov5](https://github.com/ultralytics/yolov5) |
+| Verified release | v7.0 asset `yolov5x.pt` |
+| Release date | 2022-11-22 |
+| SHA-256 match | local file equals the official v7.0 download |
+| Upstream reference dataset | COCO, as documented for the standard YOLOv5x pretrained model |
+| Current upstream license | AGPL-3.0 |
+| Historical license at v7.0 | GPL-3.0; Ultralytics changed YOLOv5 to AGPL-3.0 on 2023-04-14 |
+| Local use | authorized |
+| Redistribution | pending verification before public release |
+
+The official v7.0 file and the local `weights/detector/yolov5x.pt` are both
+174114333 bytes with SHA-256
+`9f27a794fa0308e2606f90565164571d6f0a0ba18a3ce2e5e5d323b71c157859`.
 
 ### Detector preprocessing observed in source
 
@@ -68,15 +86,60 @@ each source frame once.
 - Selected checkpoint: `net_last.pth` because `which_epoch` is `'last'`
 - `net_010.pth` is present in the same folder but is not selected by `step3()`
 
-`opts.yaml` records `use_swin: true`, `nclasses: 751`, `linear_num: 512`,
-`PCB: false`, `circle: true`, `data_dir: ../Market/pytorch`. The Market-style
-path is a training default in the copied config; it is not independent proof
-that this checkpoint was trained on Market-1501. Training command, dataset
-license and GPU log were not found. Those fields remain unknown.
-
 Cross-camera search uses `reid/generate_result.py` and is a separate path
 (`_3_0_identity_recognition.py`). Login scoring must not reuse that ranking
 code.
+
+### Re-ID provenance
+
+| Field | Record |
+| --- | --- |
+| Training provenance | user-confirmed, self-trained using Layumi's Person Re-ID framework |
+| Upstream | [layumi/Person_reID_baseline_pytorch](https://github.com/layumi/Person_reID_baseline_pytorch) |
+| Upstream license | MIT, Copyright (c) 2018 Zhedong Zheng |
+| Recovered run name | `swin_p0.5_circle_w5_b16_lr0.01_DG` |
+| Recovered config | `opts.yaml` |
+| Recovered scripts | `train.py`, `model.py` in the same run folder |
+| Recovered curve | `train.jpg`, 60 epochs |
+| Training log file | unverified: no separate log was recovered |
+| Local use | authorized |
+| Redistribution | pending verification before public release |
+
+Recovered `opts.yaml` values:
+
+- `data_dir: ../Market/pytorch`
+- `nclasses: 751`
+- `DG: true`
+- `use_swin: true`
+- `circle: true`
+- `batchsize: 16`
+- `lr: 0.01`
+- `weight_decay: 0.0005`
+- `total_epoch: 60`
+- `warm_epoch: 5`
+- `droprate: 0.5`
+- `erasing_p: 0.5`
+- `linear_num: 512`
+- `stride: 2`
+- `fp16: false`
+- `train_all: false`
+
+`train.py` loads `ImageFolder` from `data_dir/train` and `data_dir/val`, then
+sets `nclasses` from the train folder class count. Market-1501 uses 751
+training identities, which matches the recovered `nclasses` value. `DG: true`
+enables the extra DG-Market loader after the first 10 percent of epochs
+(`train.py` lines 177-188 and 347-357). The Market and DG-Market image files
+themselves were not recovered, so the dataset assignment is config-supported
+rather than file-audited.
+
+Initialization is recorded in `model.py` / `model_grp.py`: `ft_net_swin` builds
+`timm.create_model('swin_base_patch4_window7_224', pretrained=True)`. The exact
+timm weight revision used on the training machine is unverified.
+
+Optimizer settings recovered from `train.py` lines 547-576: SGD with
+Nesterov momentum `0.9`, backbone learning rate `0.1 * lr`, classifier learning
+rate `lr`, and `StepLR` with step `total_epoch * 2 // 3` and gamma `0.1`.
+Circle loss uses `m=0.25` and `gamma=32` (`train.py` lines 235-236).
 
 ### Re-ID preprocessing and score
 
@@ -118,7 +181,7 @@ with an empty sequential module (line 352). The expected embedding size is
 
 | Role | Local path | Bytes | SHA-256 | Evidence |
 | --- | --- | ---: | --- | --- |
-| Person detector original | `weights/detector/yolov5x.pt` | 174114333 | `9f27a794fa0308e2606f90565164571d6f0a0ba18a3ce2e5e5d323b71c157859` | `_2_0_person_detect.py` default weights |
+| Person detector original | `weights/detector/yolov5x.pt` | 174114333 | `9f27a794fa0308e2606f90565164571d6f0a0ba18a3ce2e5e5d323b71c157859` | matches official YOLOv5 v7.0 `yolov5x.pt` |
 | Person detector converted | `weights/detector/yolov5x.safetensors` | 347425236 | `42d93bb6628b5aa40d06d336197e98478caaffe73cb59c0d579d854dda7c8337` | authorized one-time conversion |
 | Detector config | `weights/detector/yolov5x.yaml` | 1469 | `80ccdd8f233f4966047259f2a568428fcc0a83b5013210f0e8e6490d5ad124e8` | `--data` default |
 | Re-ID encoder | `weights/reid/net_last.pth` | 350757299 | `9b84cf50d7b7e2ace6e49a6ce3970c0b76f0a519a88e574636e08c84c651f03b` | `step3()` `which_epoch='last'` |
@@ -135,13 +198,12 @@ vendored YOLOv5 tree, Re-ID training scripts, datasets and visitor images.
 | Level | Status | Notes |
 | --- | --- | --- |
 | File copy | verified | Size and SHA-256 match the legacy sources |
+| Official detector release | verified | Local `yolov5x.pt` matches Ultralytics YOLOv5 v7.0 |
 | Model load | verified | Re-ID loads with `weights_only=True`. Converted YOLOv5 safetensors load without pickle. Original `yolov5x.pt` remains refused by the production loader |
 | Detector numerical parity | verified | Reconstructed YOLOv5x output matched the unpickled legacy model with max abs diff `0.0` on a 640x640 CPU tensor |
 | Synthetic integration | verified | Injected detector and encoder produced 13 CSV rows, 3 tracklets, 2 identities and 8 JPEGs |
-| Real video | pending | No authorized visitor test video was present |
-| Legacy decision parity | pending | Needs an authorized video and legacy reference outputs |
-
-No statement is made that these weights may be redistributed.
+| Real video | verified | Authorized local test video: 3743 detections, 1746 rejected, 48 tracklets, 6 identities, 1997 JPEGs. Crops, timestamps and relative paths checked. Processed locally only |
+| Legacy decision parity | pending | No legacy reference gallery was recovered for the same video |
 
 ## Reproduction notes
 

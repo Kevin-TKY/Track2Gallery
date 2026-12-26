@@ -2,18 +2,25 @@
 
 Track2Gallery is licensed under the GNU Affero General Public License v3.0 only.
 See [LICENSE](LICENSE). This file records upstream projects, licenses and how
-they are used. It is not a claim that local model weights may be redistributed.
+they are used. Public redistribution of local model weights is outside the
+current development scope and remains pending verification before public release.
 
 ## Ultralytics YOLOv5
 
 - Project: [https://github.com/ultralytics/yolov5](https://github.com/ultralytics/yolov5)
-- License: GNU Affero General Public License v3.0
+- Current upstream license: GNU Affero General Public License v3.0
+- Historical license: YOLOv5 v7.0, published 2022-11-22, shipped under
+  GPL-3.0. Ultralytics changed the repository license to AGPL-3.0 on
+  2023-04-14.
 - Use in this repository: the person-detector architecture and preprocessing
   were independently reimplemented from the inspected legacy inference path.
   The vendored YOLOv5 source tree is not copied into Track2Gallery.
-- Local weights: `yolov5x.pt` was converted once, with owner authorization, to
-  `yolov5x.safetensors`. The original checkpoint is preserved unchanged.
-- Notices: legacy YOLOv5 files carry `Ultralytics YOLOv5 🚀, AGPL-3.0 license`.
+- Local weights: the recovered `yolov5x.pt` matches the official v7.0
+  `yolov5x.pt` asset. Acquisition is user-confirmed. The standard upstream
+  YOLOv5x pretrained model uses COCO. The file was converted once, with owner
+  authorization, to `yolov5x.safetensors`. The original checkpoint is preserved
+  unchanged.
+- Notices: current legacy YOLOv5 files carry `Ultralytics YOLOv5 🚀, AGPL-3.0 license`.
 
 ## Layumi Person_reID_baseline_pytorch
 
@@ -24,6 +31,10 @@ they are used. It is not a claim that local model weights may be redistributed.
   ImageNet normalization and cosine scoring follow the inspected baseline.
   Training scripts and the upstream repository are not copied here.
 - Local weights: `net_last.pth` from `swin_p0.5_circle_w5_b16_lr0.01_DG`.
+  Training provenance is user-confirmed, self-trained using Layumi's Person
+  Re-ID framework. Recovered `opts.yaml` records `data_dir: ../Market/pytorch`,
+  `nclasses: 751`, `DG: true`, Swin, Circle loss, batch size 16, learning rate
+  0.01 and 60 epochs. The Market / DG-Market image files were not recovered.
 
 MIT License text from the adapted legacy inference files:
 
@@ -66,6 +77,3 @@ licenses apply to those packages.
 | timm | Swin backbone | Apache-2.0 |
 | safetensors | converted detector weights | Apache-2.0 |
 | PyYAML | architecture and Re-ID config | MIT |
-
-Training provenance, dataset licenses and redistribution rights for the local
-checkpoints remain unverified unless separately documented.

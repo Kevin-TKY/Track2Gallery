@@ -76,15 +76,27 @@ TRACK2GALLERY_REAL_MODELS=1 uv run --locked --group models pytest -q tests/integ
 - Production detection loads `weights/detector/yolov5x.safetensors`. The original
   pickled `yolov5x.pt` is kept locally and is refused by the runtime loader.
 - The Swin Re-ID checkpoint loads as a tensor state dict and can run on CPU.
-- No authorized visitor video was available for a real end-to-end smoke test.
+- A local smoke test on an authorized video completed, but no legacy reference
+  gallery was available for decision-level parity.
 - Venue-specific legacy masks, 5 FPS assumptions and the 499-image cap are not used.
 
 ## Model provenance
 
-The intended first integrations are [YOLOv5](https://github.com/ultralytics/yolov5)
-and [Layumi's Person Re-ID baseline](https://github.com/layumi/Person_reID_baseline_pytorch).
-See [docs/legacy_import_report.md](docs/legacy_import_report.md) for hashes, conversion
-and preprocessing. Redistribution rights for the local checkpoints are unverified.
+The person detector is the official Ultralytics YOLOv5 v7.0 `yolov5x.pt`
+checkpoint. Acquisition is user-confirmed. The standard upstream model uses
+COCO. The current upstream license is AGPL-3.0; the v7.0 release shipped under
+GPL-3.0.
+
+The Re-ID weights are user-confirmed, self-trained using
+[Layumi's Person Re-ID framework](https://github.com/layumi/Person_reID_baseline_pytorch).
+The upstream framework is MIT-licensed. Recovered `opts.yaml` records a
+Market-style training directory, 751 classes, DG-Market, Swin, Circle loss and
+60 epochs.
+
+See [docs/legacy_import_report.md](docs/legacy_import_report.md) for hashes,
+conversion, recovered training parameters and preprocessing. Local use of the
+weights is authorized. Public redistribution remains pending verification
+before public release.
 
 ## Development plan
 
