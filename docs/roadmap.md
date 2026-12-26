@@ -1,0 +1,22 @@
+# Track2Gallery 開發計畫
+
+目標是將單支影片轉成每人一個資料夾的 JPG 圖庫，並保留逐幀時間、位置與每次配對的依據。身份編號限單次影片，不涵蓋博物館地圖、停留分析或跨攝影機搜尋。
+
+## 本地提交順序
+
+先照 [AGENTS.md](../AGENTS.md) 驗證起始套件，建立第一個 commit，接著連續完成三個 Task。每次提交前更新此表的狀態與證據。用「合成驗收通過，待實測」標明外部依賴缺口。
+
+| 階段 | 本地 commit 建議標題 | 驗收基準 | 狀態 |
+| --- | --- | --- | --- |
+| 起始 | chore: initialize Track2Gallery and define implementation tasks | 套件安裝、CLI 版本與說明、Ruff、pytest | 起始套件 |
+| [01](spec/task01.md) | feat: document legacy assets and build filtered tracklets | 盤點來源與權重、13 框形成 3 條軌跡 | 待執行 |
+| [02](spec/task02.md) | feat: associate tracklets using temporal and appearance constraints | 6 條軌跡形成 4 個身份，時間衝突不配對 | 待執行 |
+| [03](spec/task03.md) | feat: integrate video inference and export traceable galleries | 合成短片 2 人、8 張圖，另列真實權重與影片實測 | 待執行 |
+
+## 舊版資料怎麼用
+
+1. Task 01 追蹤實際模型載入路徑、複製必要權重至本機，將證據整理至 docs/legacy_import_report.md。
+2. Task 02 核對 Re-ID 前處理、分數方向與門檻，測試合併決策。
+3. Task 03 實際載入模型並檢查 JPG、時間與座標。確認不再依賴舊版資料夾。
+
+先交付可重現的 Greedy 基準。多張代表圖、其他追蹤法和全域最佳化留待後續比較。

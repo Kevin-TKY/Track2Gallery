@@ -1,0 +1,16 @@
+{
+  "threshold": 0.58,
+  "tracklet_columns": ["tracklet_id", "start_frame", "end_frame"],
+  "tracklets": [[5, 15, 17], [2, 2, 5], [1, 0, 4], [4, 10, 12], [3, 6, 10], [6, 18, 19]],
+  "score_columns": ["previous_tail_tracklet_id", "new_head_tracklet_id", "similarity"],
+  "scores": [
+    [1, 3, 0.90], [2, 3, 0.90],
+    [2, 4, 0.58],
+    [3, 5, 0.61], [2, 5, 0.78], [4, 5, 0.77],
+    [3, 6, 0.20], [5, 6, 0.50], [4, 6, 0.25]
+  ],
+  "expected": {
+    "identities": {"0001": [1, 3], "0002": [2, 5], "0003": [4], "0004": [6]},
+    "reasons": ["no_candidate", "no_candidate", "matched", "below_threshold", "matched", "below_threshold"]
+  }
+}
