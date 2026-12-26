@@ -1,2 +1,4 @@
 name: exp01_baseline
-overrides: {}
+overrides:
+  association:
+    threshold: 0.5

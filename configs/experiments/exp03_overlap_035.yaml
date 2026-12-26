@@ -1,5 +1,7 @@
 name: exp03_overlap_035
 overrides:
+  association:
+    threshold: 0.5
   detection:
     auxiliary:
       overlap_filtering:

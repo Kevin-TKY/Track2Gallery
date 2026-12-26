@@ -1,5 +1,7 @@
 name: exp02_no_merge
 overrides:
+  association:
+    threshold: 0.5
   detection:
     auxiliary:
       duplicate_merging:
