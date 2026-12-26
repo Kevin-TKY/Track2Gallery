@@ -1,0 +1,52 @@
+{
+  "detector": {
+    "role": "person_detector",
+    "weights_path": "weights/detector/yolov5x.pt",
+    "config_path": "weights/detector/yolov5x.yaml",
+    "bytes": 174114333,
+    "sha256": "9f27a794fa0308e2606f90565164571d6f0a0ba18a3ce2e5e5d323b71c157859",
+    "architecture": "YOLOv5x",
+    "upstream": "Ultralytics YOLOv5",
+    "upstream_revision": null,
+    "license": "AGPL-3.0 indicated by vendored source headers; redistribution rights for this checkpoint are unverified",
+    "classes": [0],
+    "imgsz": 640,
+    "confidence_threshold": 0.5,
+    "nms_iou_threshold": 0.95,
+    "color_order": "RGB after BGR decode",
+    "preprocessing": "letterbox to 640 with stride padding, scale to 0-1",
+    "file_verification": "sha256_matched_local_copy",
+    "model_load": "unverified",
+    "redistribution": "not authorized by available evidence"
+  },
+  "reid": {
+    "role": "appearance_encoder",
+    "weights_path": "weights/reid/net_last.pth",
+    "config_path": "weights/reid/opts.yaml",
+    "bytes": 350757299,
+    "sha256": "9b84cf50d7b7e2ace6e49a6ce3970c0b76f0a519a88e574636e08c84c651f03b",
+    "architecture": "ft_net_swin / swin_base_patch4_window7_224",
+    "upstream": "Person_reID_baseline_pytorch adaptations",
+    "upstream_revision": null,
+    "license": "MIT header on adapted inference files; checkpoint training provenance unverified",
+    "checkpoint_selection": "net_last.pth",
+    "input_size": [224, 224],
+    "color_order": "RGB",
+    "interpolation": "bicubic",
+    "normalize_mean": [0.485, 0.456, 0.406],
+    "normalize_std": [0.229, 0.224, 0.225],
+    "feature_layer": "classifier bottleneck after removing the class head",
+    "feature_dim": 512,
+    "l2_normalize": true,
+    "score": "dot product of L2-normalized features; higher is more similar",
+    "legacy_threshold": 0.58,
+    "file_verification": "sha256_matched_local_copy",
+    "model_load": "unverified",
+    "redistribution": "not authorized by available evidence"
+  },
+  "association": {
+    "score_method": "cosine_from_l2_normalized_dot",
+    "threshold": 0.58,
+    "compare": "previous identity tail versus new tracklet head"
+  }
+}

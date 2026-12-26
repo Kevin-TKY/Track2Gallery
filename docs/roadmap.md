@@ -8,8 +8,8 @@
 
 | 階段 | 本地 commit 建議標題 | 驗收基準 | 狀態 |
 | --- | --- | --- | --- |
-| 起始 | chore: initialize Track2Gallery and define implementation tasks | 套件安裝、CLI 版本與說明、Ruff、pytest | 起始套件 |
-| [01](spec/task01.md) | feat: document legacy assets and build filtered tracklets | 盤點來源與權重、13 框形成 3 條軌跡 | 待執行 |
+| 起始 | chore: initialize Track2Gallery and define implementation tasks | 套件安裝、CLI 版本與說明、Ruff、pytest | 完成：`86a94fa` |
+| [01](spec/task01.md) | feat: document legacy assets and build filtered tracklets | 盤點來源與權重、13 框形成 3 條軌跡 | 合成驗收通過：42 tests；固定案例 3 軌跡 / 8 保留 / 5 排除。權重 SHA-256 已核對。模型載入與真實影片待 Task 03 |
 | [02](spec/task02.md) | feat: associate tracklets using temporal and appearance constraints | 6 條軌跡形成 4 個身份，時間衝突不配對 | 待執行 |
 | [03](spec/task03.md) | feat: integrate video inference and export traceable galleries | 合成短片 2 人、8 張圖，另列真實權重與影片實測 | 待執行 |
 
