@@ -4,59 +4,99 @@
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-176858)](LICENSE)
 
 Track2Gallery turns a single video into **one folder of cropped images per inferred person**.
-It filters out crowded crops and reconnects short tracks when someone disappears and
-returns. Each ID belongs to one run of one video.
+It uses YOLOv5 to detect people and a Swin Transformer for person re-identification (Re-ID).
+Position links nearby detections, timing rules out impossible matches, and appearance
+helps reconnect the same person across gaps. Gallery IDs are local to one run of one video.
 
-![Two people overlap at frame 2. Following a gap, tracklet T4 rejoins T1 in gallery 0001. T2 stays in gallery 0002.](docs/assets/reconnection.svg)
+## Reconnecting fragmented tracklets
 
-In this [synthetic example](tests/integration/test_pipeline.py), the tracker can bridge
-the short gap from frame 1 to 4. The next sighting at frame 8 starts a new tracklet,
-**T4**. It scores **0.90** against T1 and **0.10** against T2. Only the first score
-exceeds the default cosine similarity threshold of **0.5**, so T4 joins gallery 0001.
-T1 and T2 appear at the same time and cannot share an ID.
+When two people cross paths, a crop can contain parts of both people. Discarding those
+crops protects the appearance features but can break a continuous track into shorter
+sequences called **tracklets**. A person leaving the frame and returning can cause a
+similar break.
+
+![Five tracklets form two galleries. Red crosses mark discarded crops in frames 2 and 3. Arrows connect T1 to T3 to T5 and T2 to T4. Both people are visible in frame 7.](docs/assets/reconnection.svg)
+
+**Why does T5 join gallery 0001?** Follow the person in green through the example.
+
+1. **Position** — The tracker links detections with nearby centers. The crossing
+   interrupts T1 and T2. Tracking resumes with T3 and T4 in frame 4, and the person
+   in green returns as T5 in frame 7.
+2. **Time** — T4 and T5 both appear in frame 7. The system rules out T4's gallery
+   before comparing appearances. T3 ended in frame 4, so its gallery remains eligible.
+3. **Appearance** — Re-ID compares the first crop of T5 with the last crop of each
+   eligible gallery. The best cosine similarity must exceed **0.50** by default.
+   In this illustration, T3 scores **0.90**, so T5 joins T1 and T3 in gallery 0001.
+
+The illustration uses `max_frame_gap=1` and `min_tracklet_length=1` to show all three
+reconnections. The [default tracker](docs/architecture.md#link-motion-then-appearance)
+links detections up to three frames apart and discards single-detection tracklets.
+
+## Filtering occluded detections with dual NMS
+
+A high detection score tells us that a person is present. It says little about
+whether the crop also contains someone else. Before tracking, Track2Gallery runs
+two independent rounds of non-maximum suppression (NMS) on **one set of YOLOv5
+predictions per frame**.
+
+![Primary NMS keeps the 0.90 and 0.95 boxes. Auxiliary NMS also retains the 0.85 box, revealing an overlap. Only the isolated 0.95 crop survives.](docs/assets/dual-nms.svg)
+
+- **Primary NMS** selects candidate crops. In the illustration, the 0.90 box
+  suppresses the 0.85 box, hiding evidence of a second person.
+- **Auxiliary NMS** keeps more predictions, merges near-duplicates, then checks
+  how much of each box another box covers. It flags the overlapping pair.
+- **Crop selection** removes primary boxes that match a flagged box by prediction
+  ID or position. The isolated 0.95 crop passes unchanged.
+
+### Watch the filter in action
+
+Watch the person in the background during **frames 12–15**. Their box disappears
+from the primary view but remains visible in the auxiliary view. The striped area
+shows the overlap that causes the remaining primary crop to be rejected.
+
+![Synchronized views of two visitors crossing paths. Primary shows candidate boxes, Auxiliary highlights overlap, and After filtering shows only the accepted crops.](docs/assets/dual-nms-demo.gif)
+
+At frame 14, the foreground detection scores **0.916** and the background detection
+scores **0.867**. Only the foreground box clears the primary threshold. The auxiliary
+branch sees both boxes and measures **58.6% mean coverage**, above the **25%**
+overlap threshold. The output is empty until both crops pass again at frame 16.
+
+For this clip, we used YOLOv5x v7.0 (ONNX) and raised the primary confidence threshold
+from **0.75 to 0.90** to make the difference visible. The auxiliary threshold
+remained at **0.25**. The crossing is slowed down for viewing.
+See [filtering rules](docs/architecture.md#filter-crops-before-tracking) for the
+default NMS settings, duplicate merging and overlap tests.
 
 ## Try it without model weights
 
-From a checkout with [uv](https://docs.astral.sh/uv/) and Python 3.12, run the
-[demo](scripts/demo.py) from the repository root.
+From the repository root, use Python 3.12 and [uv](https://docs.astral.sh/uv/) to
+run a separate [synthetic example](scripts/demo.py) with fixed detections and embeddings.
 
 ```bash
 uv sync --locked
 uv run --locked python -m scripts.demo
 ```
 
-The demo generates a ten-frame video of colored rectangles. It uses fixed detections
-and embeddings to exercise the actual filtering, tracking, association and export code.
-The illustrations above represent the decisions. The demo does not measure model accuracy.
+Open the printed output directory to inspect the generated video of colored
+rectangles and the two galleries.
 
 ```text
 gallery/0001/  5 crops from frames [0, 1, 4, 8, 9]
 gallery/0002/  3 crops from frames [0, 1, 4]
 ```
 
-Open the printed `outputs/demo-…/` directory to inspect the video and JPEGs. In
-`gallery/metadata/`, use `detections.csv` to trace each crop to a frame, timestamp
-and bounding box. Open `identities.json` to see which tracklets joined and why.
-
-## Why filter twice?
-
-A detector can be confident that a crop contains a person even when someone else
-is also in the crop. Track2Gallery applies two sets of non-maximum suppression
-(NMS) settings to **one set of YOLOv5 predictions** per frame.
-
-![Primary NMS selects two crops. The auxiliary branch merges duplicates and finds an overlapping person. Only the clear crop passes.](docs/assets/dual-nms.svg)
-
-In this [separate test case](tests/integration/test_dual_nms_pipeline.py), the primary
-branch selects boxes 1 and 4. The auxiliary branch merges duplicate boxes 1 and 2,
-then finds that box 3 covers **35%** of the merged box. That exceeds the **25%**
-coverage threshold. Box 1 is rejected before tracking, and box 4 survives.
-The 0.35 detection confidence and 35% spatial coverage measure different things.
-
 ## Run on your own video
 
-Follow the [model setup guide](docs/models.md) to configure a compatible YOLOv5x
-detector and Swin Re-ID encoder. Weights and visitor footage are excluded from the
-repository. Use footage you have permission to process.
+Install the model dependencies and create a local configuration if you do not already have one.
+
+```bash
+uv sync --locked --group models
+cp -n configs/models.local.example.json configs/models.local.json
+```
+
+Follow the [model setup guide](docs/models.md) to point the local configuration
+at compatible YOLOv5x and Swin Re-ID weights and verify their hashes. Weights are
+not bundled. Use a video you have permission to process.
 
 ```bash
 uv run --locked --group models track2gallery run \
@@ -64,20 +104,41 @@ uv run --locked --group models track2gallery run \
   --output-root outputs
 ```
 
-Each run saves the gallery, resolved configuration and metrics in its own directory.
-YOLOv5 and Re-ID can use CPU, Apple MPS or CUDA independently. The
-[experiment guide](docs/experiments.md) shows how to compare filters using cached
-predictions.
+Each run writes its resolved configuration, metrics and gallery to
+`outputs/<run_id>/`. Look in `gallery/0001/`, `gallery/0002/` and subsequent
+folders for the JPEGs. Under `gallery/metadata/`, use `detections.csv` to trace
+a crop to its frame, timestamp and bounding box. Open `identities.json` to see
+which tracklets joined and why.
 
-## Limits and evaluation
+YOLOv5 and Re-ID can run independently on CPU, Apple MPS or CUDA. The
+[experiment guide](docs/experiments.md) shows how to compare filtering settings
+without repeating detector inference.
 
-The appearance encoder compares the last crop of a prior tracklet with the first
-crop of a new one. Similar outfits can cause false matches. A change of clothing
-can split one person across galleries. Heavy occlusion can remove useful crops.
+## Limitations and evaluation
 
-- [Pipeline design](docs/architecture.md) explains the time constraint, overlap rules and endpoint matching.
-- [Performance measurements](docs/benchmarks.md) report device timings and peak memory for specific revisions. Identity accuracy on a public benchmark remains unmeasured.
-- [Tests](tests/) run with `uv run --locked pytest -q tests`. Real-model checks are opt-in.
+### Known limitations
+
+- **Error propagation.** Each match updates the gallery's visual reference to the
+  last crop of the newly attached tracklet. If a tracklet from another person
+  joins by mistake, later matches can follow that person and compound the error.
+- **Appearance and endpoint quality.** Similar outfits can merge different people.
+  A clothing change or a poor first or last crop can split one person across galleries.
+- **Heavy occlusion.** The filter can discard useful observations or mistake two
+  nearly coincident people for duplicate detections.
+
+### Evaluation
+
+The annotated clip demonstrates crop selection. Identity accuracy on a public
+benchmark remains unmeasured.
+
+| Measurement | Result | Scope |
+| --- | --- | --- |
+| Median processing time | 124.07 s on CPU vs. 27.92 s on Apple MPS | One 902-frame clip with real models, before the two-pass pipeline |
+| Peak resident memory | About 564 MiB before vs. 104 MiB after the two-pass change | One synthetic 180-frame run per revision with model substitutes |
+
+See [performance measurements](docs/benchmarks.md) for methodology and revision
+details. Run the [test suite](tests/) with `uv run --locked pytest -q tests`.
+Real-model checks are opt-in.
 
 ## License and credits
 

@@ -2,7 +2,8 @@
 
 The [project license](LICENSE) covers Track2Gallery under AGPL-3.0-only.
 Upstream components retain their own notices and terms. This repository
-does not distribute pretrained checkpoints, training data or visitor footage.
+does not distribute pretrained checkpoints, training data or the original video.
+The [annotated demo](docs/assets/dual-nms-demo.gif) uses footage shared with permission.
 
 ## Ultralytics YOLOv5
 
