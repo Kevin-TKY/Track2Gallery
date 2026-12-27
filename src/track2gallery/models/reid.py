@@ -1,4 +1,4 @@
-"""Swin person Re-ID encoder matching the inspected login checkpoint."""
+"""Swin person Re-ID encoder for comparing tracklet endpoints."""
 
 from __future__ import annotations
 

@@ -2,13 +2,12 @@
 
 ## Start with the current assignment
 
-Use the user's request, this file, the assigned specification in `docs/spec/`, and the
-current implementation and tests. Inspect the relevant call path before editing.
-Completed specifications are historical context. Consult a specific section only if a
-concrete ambiguity remains. The roadmap records progress and does not queue work.
+Follow the user's request and inspect the relevant code and tests before editing.
+Consult the [architecture](docs/architecture.md) for pipeline behavior and the
+[experiment guide](docs/experiments.md) for configuration and replay.
 
-Work in the existing repository. Check the Git root, branch, working tree and index.
-Preserve user edits and staged changes. Never rerun repository initialization, bootstrap,
+Check the Git root, branch, working tree and index. Preserve user edits and staged
+changes. Work in the existing repository. Never rerun initialization, bootstrap,
 legacy import or checkpoint conversion as a routine development step.
 
 Keep the legacy project read-only. Do not create a remote repository, set a remote,
@@ -49,8 +48,8 @@ git diff --check
 git status --short
 ```
 
-Update README.md when user-facing behavior changes. Update only the relevant roadmap
-entry when progress changes. Keep verified evidence and outstanding limitations separate.
+Update README.md and affected guides when user-facing behavior changes.
+Separate measured results from outstanding limitations in [benchmarks](docs/benchmarks.md).
 Report unavailable assets honestly and continue independent tests. Never change expected
 answers merely to make a regression pass.
 

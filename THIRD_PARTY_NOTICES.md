@@ -1,42 +1,34 @@
 # Third-party notices
 
-Track2Gallery is licensed under the GNU Affero General Public License v3.0 only.
-See [LICENSE](LICENSE). This file records upstream projects, licenses and how
-they are used. Public redistribution of local model weights is outside the
-current development scope and remains pending verification before public release.
+The [project license](LICENSE) covers Track2Gallery under AGPL-3.0-only.
+Upstream components retain their own notices and terms. This repository
+does not distribute pretrained checkpoints, training data or visitor footage.
 
 ## Ultralytics YOLOv5
 
-- Project: [https://github.com/ultralytics/yolov5](https://github.com/ultralytics/yolov5)
-- Current upstream license: GNU Affero General Public License v3.0
-- Historical license: YOLOv5 v7.0, published 2022-11-22, shipped under
-  GPL-3.0. Ultralytics changed the repository license to AGPL-3.0 on
-  2023-04-14.
-- Use in this repository: the person-detector architecture and preprocessing
-  were independently reimplemented from the inspected legacy inference path.
-  The vendored YOLOv5 source tree is not copied into Track2Gallery.
-- Local weights: the recovered `yolov5x.pt` matches the official v7.0
-  `yolov5x.pt` asset. Acquisition is user-confirmed. The standard upstream
-  YOLOv5x pretrained model uses COCO. The file was converted once, with owner
-  authorization, to `yolov5x.safetensors`. The original checkpoint is preserved
-  unchanged.
-- Notices: current legacy YOLOv5 files carry `Ultralytics YOLOv5 🚀, AGPL-3.0 license`.
+[Detector implementation](src/track2gallery/models/yolov5.py) ·
+[YOLOv5 repository](https://github.com/ultralytics/yolov5) ·
+[v7.0 release](https://github.com/ultralytics/yolov5/releases/tag/v7.0)
 
-## Layumi Person_reID_baseline_pytorch
+Track2Gallery implements the YOLOv5x architecture, letterboxing and prediction
+decoding in PyTorch and NumPy. The reference detector checkpoint comes from
+the v7.0 release. The [v7.0 source license](https://github.com/ultralytics/yolov5/blob/v7.0/LICENSE)
+is GPL-3.0. Ultralytics subsequently changed the
+[upstream source license](https://github.com/ultralytics/yolov5/blob/master/LICENSE)
+to AGPL-3.0. The reference source inspected for this implementation carried
+Ultralytics YOLOv5 AGPL-3.0 headers. Its exact revision is unknown.
+The checkpoint version identifies the reference weights only.
 
-- Project: [https://github.com/layumi/Person_reID_baseline_pytorch](https://github.com/layumi/Person_reID_baseline_pytorch)
-- License: MIT License
-- Copyright: Copyright (c) 2018 Zhedong Zheng
-- Use in this repository: the login Re-ID encoder, Swin backbone wiring,
-  ImageNet normalization and cosine scoring follow the inspected baseline.
-  Training scripts and the upstream repository are not copied here.
-- Local weights: `net_last.pth` from `swin_p0.5_circle_w5_b16_lr0.01_DG`.
-  Training provenance is user-confirmed, self-trained using Layumi's Person
-  Re-ID framework. Recovered `opts.yaml` records `data_dir: ../Market/pytorch`,
-  `nclasses: 751`, `DG: true`, Swin, Circle loss, batch size 16, learning rate
-  0.01 and 60 epochs. The Market / DG-Market image files were not recovered.
+## Person Re-ID baseline by Zhedong Zheng
 
-MIT License text from the adapted legacy inference files:
+[Encoder implementation](src/track2gallery/models/reid.py) ·
+[Upstream repository](https://github.com/layumi/Person_reID_baseline_pytorch) ·
+[MIT license](https://github.com/layumi/Person_reID_baseline_pytorch/blob/master/LICENSE)
+
+The Swin encoder follows the baseline's inference design, including the
+classifier bottleneck, horizontal flip and feature normalization.
+Track2Gallery uses a separately trained checkpoint. The
+[model guide](docs/models.md) describes the reference training settings.
 
 ```
 MIT License
@@ -62,18 +54,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Runtime libraries
+## Runtime dependencies
 
-These packages are installed from their published distributions. Their own
-licenses apply to those packages.
-
-| Package | Role | Typical license |
-| --- | --- | --- |
-| NumPy | array operations | BSD-3-Clause |
-| OpenCV | video decode and letterbox | Apache-2.0 |
-| Pillow | JPEG export and Re-ID resize | HPND |
-| PyTorch | tensor inference | BSD-3-Clause |
-| torchvision | installed with the models group | BSD-3-Clause |
-| timm | Swin backbone | Apache-2.0 |
-| safetensors | converted detector weights | Apache-2.0 |
-| PyYAML | architecture and Re-ID config | MIT |
+[pyproject.toml](pyproject.toml) lists direct dependencies and model extras.
+[uv.lock](uv.lock) pins their versions. Each installed distribution includes
+its own license information.
