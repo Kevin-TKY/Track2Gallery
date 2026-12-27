@@ -1,5 +1,7 @@
 # Track2Gallery
 
+**English** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
+
 [![Checks](https://github.com/Kevin-TKY/Track2Gallery/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kevin-TKY/Track2Gallery/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-176858)](LICENSE)
 
